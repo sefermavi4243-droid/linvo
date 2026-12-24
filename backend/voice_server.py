@@ -5,6 +5,7 @@ Run:  .venv-voice\\Scripts\\python voice_server.py   (listens on 127.0.0.1:8766,
 """
 from __future__ import annotations
 
+import gc
 import io
 import os
 import threading
@@ -47,7 +48,9 @@ def _idle_sweeper():
         with _lock:
             if _model is not None and time.time() - _last_use > IDLE_UNLOAD_S:
                 _model, _cond_ref = None, None
+                gc.collect()  # the model's submodules reference each other; free them before emptying the cache
                 torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
 
 
 threading.Thread(target=_idle_sweeper, daemon=True).start()
