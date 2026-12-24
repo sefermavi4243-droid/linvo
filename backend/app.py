@@ -22,7 +22,7 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 import translator
-from transcript import get_fragments
+from transcript import get_fragments, get_fragments_url
 
 ROOT = Path(__file__).parent
 ENV_FILE = ROOT / ".env"
@@ -52,6 +52,9 @@ def require_ext_header(x_tercuman: str | None = Header(default=None)):
 # ---------------------------------------------------------------- jobs
 
 class StartBody(BaseModel):
+    # source: {"type": "youtube", "id"} | {"type": "url", "url"} | {"type": "cues", "id", "fragments"}
+    source: dict = Field(default_factory=dict)
+    target: str = "tr"
     title: str = ""
     model: str = translator.DEFAULT_MODEL
     term_mode: str = "hybrid"
@@ -106,8 +109,17 @@ class Job:
 JOBS: dict[str, Job] = {}
 
 
+def source_id(b: StartBody) -> str:
+    src = b.source
+    if src.get("type") == "youtube":
+        return src["id"]
+    if src.get("type") == "cues":
+        return "cues-" + hashlib.sha1(json.dumps(src.get("fragments", [])[:50]).encode()).hexdigest()[:12]
+    return "url-" + hashlib.sha1(src.get("url", "").encode()).hexdigest()[:12]
+
+
 def job_key(vid: str, b: StartBody) -> str:
-    raw = json.dumps([vid, b.model, b.term_mode, sorted(b.glossary.items()), b.whisper, b.refine, "v2"],
+    raw = json.dumps([vid, b.target, b.model, b.term_mode, sorted(b.glossary.items()), b.whisper, b.refine, "v3"],
                      ensure_ascii=False)
     return vid + "-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
 
@@ -154,6 +166,7 @@ def rebuild_sentences(job: Job):
 
 async def run_job(job: Job):
     b = job.body
+    translator.TARGET.set(b.target)  # child tasks inherit this context
     try:
         job.status = "transcript"
         job.bump("Altyazı alınıyor")
@@ -162,18 +175,28 @@ async def run_job(job: Job):
         def progress(msg):
             loop.call_soon_threadsafe(job.bump, msg)
 
-        data = await asyncio.to_thread(get_fragments, job.vid, CACHE, progress, b.whisper)
+        src = b.source
+        if src.get("type") == "url":
+            data = await asyncio.to_thread(get_fragments_url, src["url"], CACHE, progress, b.whisper)
+        elif src.get("type") == "cues" and not b.whisper:
+            frags = [{"start": float(f["start"]), "dur": max(0.2, float(f["dur"])), "text": str(f["text"])}
+                     for f in src.get("fragments", []) if str(f.get("text", "")).strip()]
+            data = {"fragments": frags, "lang": src.get("lang", ""), "source": "page", "words": []}
+        elif src.get("type") == "cues":  # Whisper re-run of a page video: transcribe from the page URL
+            data = await asyncio.to_thread(get_fragments_url, src.get("url", ""), CACHE, progress, True)
+        else:
+            data = await asyncio.to_thread(get_fragments, job.vid, CACHE, progress, b.whisper)
         job.fragments, job.lang, job.source = data["fragments"], data["lang"], data["source"]
         frags = job.fragments
 
-        if job.lang.lower().startswith("tr"):
+        if job.lang and job.lang.lower().split("-")[0] == b.target.lower().split("-")[0]:
             job.chunks = [(0, len(frags) - 1)]
             job.chunk_sentences[0] = [
                 {"from": i, "to": i, "src": f["text"], "tr": f["text"]} for i, f in enumerate(frags)
             ]
             rebuild_sentences(job)
             job.status = "done"
-            job.bump("Video zaten Türkçe")
+            job.bump("Video zaten hedef dilde")
             return
 
         local = translator.is_local(b.model)
@@ -184,7 +207,7 @@ async def run_job(job: Job):
             job.chunks = [(i, min(i + 19, len(segs) - 1)) for i in range(0, len(segs), 20)]
             job.bump("Anında çeviri hazırlanıyor")
             try:
-                draft = await asyncio.to_thread(translator.google_draft, [x["src"] for x in segs])
+                draft = await asyncio.to_thread(translator.google_draft, [x["src"] for x in segs], b.target)
             except Exception as e:  # noqa: BLE001 - offline: LLM only
                 draft = []
                 job.errors.append(f"Taslak çeviri: {e}")
@@ -366,7 +389,18 @@ def load_cached(vid: str, key: str, body: StartBody) -> Job | None:
 
 
 @app.post("/video/{vid}/start", dependencies=[Depends(require_ext_header)])
-async def start(vid: str, body: StartBody):
+async def start_youtube(vid: str, body: StartBody):
+    body.source = {"type": "youtube", "id": vid}
+    return await start(body)
+
+
+@app.post("/start", dependencies=[Depends(require_ext_header)])
+async def start(body: StartBody):
+    if body.source.get("type") not in ("youtube", "url", "cues"):
+        raise HTTPException(400, "source.type must be youtube, url or cues")
+    if body.target not in translator.LANGUAGES:
+        raise HTTPException(400, f"Desteklenmeyen dil: {body.target}")
+    vid = source_id(body)
     key = job_key(vid, body)
     job = JOBS.get(key)
     if job and job.status != "error":
@@ -405,6 +439,7 @@ async def summary(key: str):
             timed = "\n".join(f"[{int(f['start'])}] {f['text']}" for f in job.fragments)
         else:
             raise HTTPException(409, "Önce altyazı yüklenmeli")
+        translator.TARGET.set(job.body.target)
         try:
             job.summary = await translator.summarize(job.body.model, job.body.title, timed)
         except translator.TranslationError as e:
@@ -434,6 +469,7 @@ async def srt(key: str, mode: str = "tr"):
 
 
 class ExplainBody(BaseModel):
+    target: str = "tr"
     term: str
     context: str = ""
     title: str = ""
@@ -445,8 +481,9 @@ EXPLAIN_CACHE: OrderedDict[str, str] = OrderedDict()
 
 @app.post("/explain", dependencies=[Depends(require_ext_header)])
 async def explain(body: ExplainBody):
-    k = f"{body.model}|{body.term.lower()}|{body.context}"
+    k = f"{body.target}|{body.model}|{body.term.lower()}|{body.context}"
     if k not in EXPLAIN_CACHE:
+        translator.TARGET.set(body.target)
         try:
             EXPLAIN_CACHE[k] = await translator.explain_term(body.model, body.term, body.context, body.title)
         except translator.TranslationError as e:
@@ -482,8 +519,88 @@ async def _synth(text: str, voice: str, rate: int) -> bytes:
     return bytes(buf)
 
 
+VOICE_URL = os.environ.get("YTT_VOICE_URL", "http://127.0.0.1:8766")
+VOICE_REFS = CACHE / "voices"
+VOICE_REFS.mkdir(parents=True, exist_ok=True)
+REF_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _voice_server_up() -> bool:
+    try:
+        with urllib.request.urlopen(VOICE_URL + "/health", timeout=1.5) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _make_ref_clip(job: Job) -> Path:
+    """~10 s of the original speaker, cut from the video's audio, used as the voice-cloning reference."""
+    import shutil
+
+    import yt_dlp
+
+    out = VOICE_REFS / f"{job.vid}.wav"
+    if out.exists():
+        return out
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("Ses klonlama için ffmpeg gerekli")
+    src = job.body.source
+    url = src.get("url") or f"https://www.youtube.com/watch?v={job.vid}"
+    # Pick a stretch of continuous speech after the intro.
+    sents = job.sentences or []
+    best = next((s for s in sents if s["start"] > 20 and 6 <= s["end"] - s["start"] <= 14), None)
+    best = best or next((s for s in sents if s["end"] - s["start"] >= 4), sents[0] if sents else None)
+    a = best["start"] if best else 30.0
+    b = min(a + 10.0, best["end"] + 0.3) if best else a + 10.0
+    tmpl = str(VOICE_REFS / f"{job.vid}.raw.%(ext)s")
+    opts = {"quiet": True, "no_warnings": True, "format": "bestaudio/best", "outtmpl": tmpl,
+            "download_ranges": yt_dlp.utils.download_range_func(None, [(a, b)]),
+            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav"}]}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        ydl.extract_info(url, download=True)
+    raw = VOICE_REFS / f"{job.vid}.raw.wav"
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-t", "10", "-ac", "1", "-ar", "24000", str(out)], check=True)
+    raw.unlink(missing_ok=True)
+    return out
+
+
+async def _clone_synth(job: Job, text: str) -> bytes:
+    lock = REF_LOCKS.setdefault(job.vid, asyncio.Lock())
+    async with lock:  # one download per video even when several lines are requested at once
+        ref = await asyncio.to_thread(_make_ref_clip, job)
+    f = TTS_DIR / ("clone-" + hashlib.sha1(f"{job.vid}|{job.body.target}|{text}".encode()).hexdigest() + ".wav")
+    if f.exists():
+        return f.read_bytes()
+
+    def call():
+        body = json.dumps({"text": text, "lang": job.body.target, "ref": str(ref)}).encode()
+        req = urllib.request.Request(VOICE_URL + "/synth", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return r.read()
+
+    audio = await asyncio.to_thread(call)
+    f.write_bytes(audio)
+    return audio
+
+
+@app.get("/voice/status", dependencies=[Depends(require_ext_header)])
+async def voice_status():
+    up = await asyncio.to_thread(_voice_server_up)
+    return {"clone": up}
+
+
 @app.get("/dub", dependencies=[Depends(require_ext_header)])
-async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0):
+async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0,
+              engine: str = "edge", key: str = ""):
+    if engine == "clone":
+        job = JOBS.get(key)
+        if job is None:
+            raise HTTPException(404, "job not found")
+        try:
+            return Response(await _clone_synth(job, text), media_type="audio/wav")
+        except Exception as e:  # noqa: BLE001 - fall back to the neural Edge voice
+            job.errors.append(f"Ses klonlama: {e}")
     """TTS for one subtitle, re-synthesised faster when it would overrun its time slot.
 
     Speeding up inside the TTS engine keeps the voice natural (no pitch or artefacts), unlike
@@ -543,6 +660,36 @@ async def models():
     except Exception as e:  # noqa: BLE001
         err = "Ollama kapalı"
     return {"local": local, "ollama_error": err}
+
+
+@app.get("/languages")
+async def languages():
+    return [{"code": c, "name": n, "native": nat} for c, (n, nat) in translator.LANGUAGES.items()]
+
+
+VOICES_CACHE: list[dict] = []
+
+
+@app.get("/voices", dependencies=[Depends(require_ext_header)])
+async def voices(lang: str = "tr"):
+    """Edge neural voices for a language, plus the multilingual voices that can read any language."""
+    global VOICES_CACHE
+    if not VOICES_CACHE:
+        VOICES_CACHE = await edge_tts.list_voices()
+    base = lang.split("-")[0].lower()
+    if lang.startswith("zh"):
+        prefixes = ("zh-CN",) if lang == "zh-CN" else ("zh-TW", "zh-HK")
+    else:
+        prefixes = (base + "-",)
+    out = []
+    for v in VOICES_CACHE:
+        name = v["ShortName"]
+        multi = "Multilingual" in name
+        if name.startswith(prefixes) or (multi and not name.startswith(prefixes)):
+            out.append({"id": name, "gender": v.get("Gender", ""), "multilingual": multi,
+                        "label": name.split("-")[-1].replace("Neural", "").replace("Multilingual", " (çok dilli)")})
+    out.sort(key=lambda x: (x["multilingual"], x["label"]))
+    return out
 
 
 @app.get("/health")
