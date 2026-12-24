@@ -19,7 +19,7 @@ import time
 import numpy as np
 
 import translator
-from transcript import whisper_model
+from transcript import whisper_in_use
 
 SR = 16000
 FRAME = int(SR * 0.03)          # 30 ms energy frames
@@ -37,8 +37,8 @@ _gpu = threading.Lock()  # one transcription at a time on the shared model
 
 
 def _transcribe(audio: np.ndarray, lang: str | None, beam: int) -> tuple[str, str, float]:
-    with _gpu:
-        segs, info = whisper_model().transcribe(
+    with _gpu, whisper_in_use() as model:
+        segs, info = model.transcribe(
             audio, language=lang, beam_size=beam, vad_filter=True, condition_on_previous_text=False,
             no_speech_threshold=0.6)
         text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.6).strip()

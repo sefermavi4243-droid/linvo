@@ -192,7 +192,9 @@ def _ollama_chat_sync(model: str, system: str, user: str, schema: dict | None, n
         "model": model.removeprefix("ollama:"),
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "stream": False,
-        "keep_alive": "30m",
+        # Free the GPU soon after the last request: an idle 8B model holding 5 GB of VRAM next to
+        # Chatterbox/Whisper pushes Windows into shared memory and the whole PC stutters.
+        "keep_alive": os.environ.get("YTT_OLLAMA_KEEP_ALIVE", "2m"),
         "options": {"temperature": 0.2, "num_ctx": LOCAL_CTX, "num_predict": max_tokens, "repeat_penalty": 1.1},
     }
     if schema:

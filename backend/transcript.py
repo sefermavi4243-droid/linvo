@@ -6,6 +6,7 @@ then local Whisper transcription (faster-whisper, GPU if available).
 from __future__ import annotations
 
 import json
+import time
 import re
 import urllib.request
 from pathlib import Path
@@ -150,6 +151,37 @@ def _register_cuda_dlls():
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
+_whisper_last_use = 0.0
+_whisper_busy = 0  # transcriptions in progress (batch jobs and live sessions)
+
+
+class whisper_in_use:
+    """Marks the shared model busy so the idle sweeper never unloads it mid-transcription."""
+
+    def __enter__(self):
+        global _whisper_busy, _whisper_last_use
+        _whisper_busy += 1
+        _whisper_last_use = time.time()
+        return whisper_model()
+
+    def __exit__(self, *exc):
+        global _whisper_busy, _whisper_last_use
+        _whisper_busy -= 1
+        _whisper_last_use = time.time()
+
+
+def release_whisper_if_idle(idle_s: float) -> bool:
+    """Free Whisper's ~1.5 GB of VRAM after a quiet period; it reloads in a few seconds when needed."""
+    global _whisper_model
+    if _whisper_model is None or _whisper_busy or time.time() - _whisper_last_use < idle_s:
+        return False
+    _whisper_model = None
+    import gc
+
+    gc.collect()
+    return True
+
+
 def whisper_model():
     """Shared faster-whisper model (large-v3-turbo on the GPU, small on the CPU as a fallback)."""
     global _whisper_model
@@ -161,7 +193,7 @@ def whisper_model():
         try:
             _whisper_model = WhisperModel("large-v3-turbo", device="cuda", compute_type="int8_float16")
         except Exception:  # noqa: BLE001
-            _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
+            _whisper_model = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4)
     return _whisper_model
 
 
@@ -198,9 +230,10 @@ def _from_whisper(video_id: str, cache_dir: Path, progress=None, url: str | None
         return out, info_w
 
     try:
-        frags, info_w = run()
+        with whisper_in_use():
+            frags, info_w = run()
     except RuntimeError:  # CUDA libraries load but fail at run time: fall back to CPU
-        _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
+        _whisper_model = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4)
         frags, info_w = run()
     try:
         Path(path).unlink()
