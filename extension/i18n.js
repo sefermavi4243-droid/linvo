@@ -177,6 +177,8 @@
     get lang() { return lang; },
     // Popup: fill every [data-i18n] element's text, [data-i18n-ph] placeholder, [data-i18n-label] label.
     apply(root = document) {
+      // CSS uppercase follows the page language: "Translation" must not become "TRANSLATİON".
+      if (root === document) document.documentElement.lang = lang;
       root.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); });
       root.querySelectorAll("[data-i18n-ph]").forEach((e) => { e.placeholder = t(e.dataset.i18nPh); });
       root.querySelectorAll("[data-i18n-label]").forEach((e) => { e.label = t(e.dataset.i18nLabel); });
