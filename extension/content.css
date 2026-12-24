@@ -159,3 +159,22 @@
   font: 500 13px Roboto, "Segoe UI", sans-serif; cursor: pointer; }
 .ytt-pop .ytt-save:hover { background: #d9d9d9; }
 .ytt-pop .ytt-save.done { background: rgba(255,255,255,.1); color: #aaa; cursor: default; }
+
+/* ---------------------------------------------------------------- live captions (tab audio) */
+.ytt-live {
+  position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%); z-index: 2147483001;
+  width: max-content; max-width: min(900px, calc(100vw - 32px)); padding: 8px 16px 12px;
+  background: rgba(8, 8, 8, .82); color: #fff; border-radius: 10px; text-align: center;
+  font: 400 15px/1.4 Roboto, "Segoe UI", Arial, sans-serif; box-shadow: 0 4px 24px rgba(0,0,0,.4);
+  transition: opacity .4s;
+}
+.ytt-live.idle { opacity: 0; pointer-events: none; }
+.ytt-live-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 16px; }
+.ytt-live-badge { font: 500 11px Roboto, "Segoe UI", sans-serif; letter-spacing: .8px; color: #fff;
+  background: #f00; border-radius: 4px; padding: 1px 6px; }
+.ytt-live-stop { background: none; border: 0; color: #aaa; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.ytt-live-stop:hover { color: #fff; }
+.ytt-live-src { color: #ccc; font-size: 14px; }
+.ytt-live-src:empty { display: none; }
+.ytt-live-tr { font-size: 22px; font-weight: 500; margin-top: 2px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.ytt-live.partial .ytt-live-tr { color: #e6e6e6; }

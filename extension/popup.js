@@ -166,3 +166,34 @@ async function renderVocab() {
 }
 $("openReview").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("review.html") }));
 renderVocab();
+
+// Live translation of the current tab's audio. tabCapture needs this click as the user gesture,
+// so the stream id is requested here and handed to the service worker.
+async function renderLive() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const { liveTab } = await chrome.storage.session.get("liveTab");
+  const on = tab && liveTab === tab.id;
+  $("liveState").textContent = on ? t("liveOn") : liveTab != null ? t("liveOther") : t("liveOff");
+  $("liveBtn").textContent = on ? t("liveStop") : t("liveStart");
+  $("liveBtn").onclick = async () => {
+    $("liveBtn").disabled = true;
+    try {
+      if (on) {
+        await chrome.runtime.sendMessage({ type: "live-stop" });
+      } else {
+        if (!serverOk) throw new Error(t("liveServer"));
+        const streamId = await new Promise((res, rej) =>
+          chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id }, (id) =>
+            chrome.runtime.lastError ? rej(new Error(t("liveNoTab"))) : res(id)));
+        const r = await chrome.runtime.sendMessage({ type: "live-start", streamId, tabId: tab.id, lang: $("target").value });
+        if (!r || !r.ok) throw new Error((r && r.error) || t("liveNoTab"));
+      }
+      $("liveBtn").disabled = false;
+      renderLive();
+    } catch (e) {
+      $("liveBtn").disabled = false;
+      $("liveState").textContent = e.message; // keep the reason visible
+    }
+  };
+}
+renderLive();

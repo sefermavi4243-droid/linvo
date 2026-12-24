@@ -109,6 +109,18 @@
       inDays: "{0} gün",
       left: "{0} kart kaldı",
       shortcutsReview: "Boşluk: cevabı göster · 1–4: puanla",
+      // live
+      sectionLive: "Canlı çeviri",
+      liveStart: "Bu sekmeyi çevir",
+      liveStop: "Durdur",
+      liveHint: "Canlı yayın, toplantı ya da sesi olan herhangi bir sekme. Ses Whisper ile yazıya dökülür.",
+      liveOn: "Bu sekmede açık",
+      liveOther: "Başka bir sekmede açık",
+      liveOff: "Kapalı",
+      liveBadge: "CANLI",
+      liveListening: "Dinleniyor…",
+      liveNoTab: "Bu sekmenin sesi yakalanamıyor (tarayıcı sayfası).",
+      liveServer: "Canlı çeviri için sunucu gerekli. backend\\start.bat çalıştır.",
     },
     en: {
       appName: "Voxlate",
@@ -216,6 +228,18 @@
       inDays: "{0} days",
       left: "{0} cards left",
       shortcutsReview: "Space: show answer · 1–4: grade",
+      // live
+      sectionLive: "Live translation",
+      liveStart: "Translate this tab",
+      liveStop: "Stop",
+      liveHint: "Live streams, meetings or any tab playing audio. Speech is transcribed with Whisper.",
+      liveOn: "On in this tab",
+      liveOther: "On in another tab",
+      liveOff: "Off",
+      liveBadge: "LIVE",
+      liveListening: "Listening…",
+      liveNoTab: "This tab's audio cannot be captured (browser page).",
+      liveServer: "Live translation needs the server. Run backend\\start.bat.",
     },
   };
 

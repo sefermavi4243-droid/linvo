@@ -909,6 +909,7 @@
     for (const [k, { newValue }] of Object.entries(changes)) if (k in DEFAULTS) S[k] = newValue ?? DEFAULTS[k];
     if (before.uiLang !== S.uiLang) globalThis.YTT_I18N.setLang(S.uiLang);
     if (["voice", "target", "voiceEngine"].some((k) => before[k] !== S[k])) { dub.voice = null; stopDub(); }
+    if (live.on && before.target !== S.target) chrome.runtime.sendMessage({ type: "live-lang", lang: S.target });
     if (!st.ui) return;
     applyStyle();
     if (before.dub !== S.dub || before.duck !== S.duck) {
@@ -938,6 +939,68 @@
       e.preventDefault(); e.stopPropagation();
     }
   }, true);
+
+  // ------------------------------------------------------------ live captions (tab audio)
+  // Shown in the top frame only. Lines come from the service worker while live translation runs:
+  // "partial" replaces the line in progress, "final" settles it and fades after a few seconds.
+  const live = { bar: null, src: null, tr: null, timer: 0, on: false };
+
+  function liveBar() {
+    if (live.bar) return live.bar;
+    const bar = el("div", "ytt-live");
+    const head = el("div", "ytt-live-head");
+    head.append(el("span", "ytt-live-badge", t("liveBadge")));
+    const stop = el("button", "ytt-live-stop", "×");
+    stop.setAttribute("aria-label", t("liveStop"));
+    stop.addEventListener("click", () => chrome.runtime.sendMessage({ type: "live-stop" }));
+    head.append(stop);
+    live.src = el("div", "ytt-live-src");
+    live.tr = el("div", "ytt-live-tr", t("liveListening"));
+    bar.append(head, live.src, live.tr);
+    live.bar = bar;
+    placeLiveBar();
+    return bar;
+  }
+
+  // A fixed bar is invisible over a fullscreen player unless it lives inside the fullscreen element.
+  function placeLiveBar() {
+    if (!live.bar) return;
+    const host = document.fullscreenElement || document.body;
+    if (live.bar.parentNode !== host) host.append(live.bar);
+  }
+
+  function liveShow(src, tr, final) {
+    liveBar();
+    live.src.textContent = src || "";
+    live.tr.textContent = tr || src || "";
+    live.bar.classList.toggle("partial", !final);
+    live.bar.classList.remove("idle");
+    clearTimeout(live.timer);
+    if (final) live.timer = setTimeout(() => live.bar && live.bar.classList.add("idle"), 7000);
+  }
+
+  function liveOff() {
+    live.on = false;
+    clearTimeout(live.timer);
+    if (live.bar) live.bar.remove();
+    live.bar = null;
+  }
+
+  if (window === window.top) {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg.type === "live-on") { live.on = true; liveShow("", t("liveListening"), false); }
+      else if (msg.type === "live-off") liveOff();
+      else if (msg.type === "live") {
+        const d = msg.data || {};
+        if (d.type === "partial" || d.type === "final") {
+          if (d.src || d.tr) liveShow(d.src, d.tr, d.type === "final");
+        } else if (d.type === "status" && d.message !== "ready") {
+          liveShow("", d.message, true);
+        }
+      }
+    });
+    document.addEventListener("fullscreenchange", placeLiveBar);
+  }
 
   chrome.storage.sync.get(DEFAULTS, (stored) => {
     S = { ...DEFAULTS, ...stored };
