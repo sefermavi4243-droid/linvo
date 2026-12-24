@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import urllib.error
@@ -11,6 +12,39 @@ import urllib.request
 import anthropic
 
 DEFAULT_MODEL = "claude-opus-5-5"
+
+# ---------------------------------------------------------------- target languages
+# code -> (English name used in prompts, native name for the UI). Codes are Google Translate codes;
+# Edge TTS voices are matched by locale prefix.
+LANGUAGES: dict[str, tuple[str, str]] = {
+    "tr": ("Turkish", "Türkçe"), "en": ("English", "English"), "de": ("German", "Deutsch"),
+    "fr": ("French", "Français"), "es": ("Spanish", "Español"), "it": ("Italian", "Italiano"),
+    "pt": ("Portuguese", "Português"), "nl": ("Dutch", "Nederlands"), "pl": ("Polish", "Polski"),
+    "ru": ("Russian", "Русский"), "uk": ("Ukrainian", "Українська"), "ar": ("Arabic", "العربية"),
+    "fa": ("Persian", "فارسی"), "he": ("Hebrew", "עברית"), "hi": ("Hindi", "हिन्दी"),
+    "bn": ("Bengali", "বাংলা"), "ur": ("Urdu", "اردو"), "id": ("Indonesian", "Bahasa Indonesia"),
+    "ms": ("Malay", "Bahasa Melayu"), "vi": ("Vietnamese", "Tiếng Việt"), "th": ("Thai", "ไทย"),
+    "ja": ("Japanese", "日本語"), "ko": ("Korean", "한국어"), "zh-CN": ("Simplified Chinese", "简体中文"),
+    "zh-TW": ("Traditional Chinese", "繁體中文"), "el": ("Greek", "Ελληνικά"), "cs": ("Czech", "Čeština"),
+    "sk": ("Slovak", "Slovenčina"), "hu": ("Hungarian", "Magyar"), "ro": ("Romanian", "Română"),
+    "bg": ("Bulgarian", "Български"), "sr": ("Serbian", "Српски"), "hr": ("Croatian", "Hrvatski"),
+    "sv": ("Swedish", "Svenska"), "no": ("Norwegian", "Norsk"), "da": ("Danish", "Dansk"),
+    "fi": ("Finnish", "Suomi"), "az": ("Azerbaijani", "Azərbaycanca"), "kk": ("Kazakh", "Қазақ"),
+    "uz": ("Uzbek", "Oʻzbek"), "ka": ("Georgian", "ქართული"), "sw": ("Swahili", "Kiswahili"),
+}
+TARGET: contextvars.ContextVar[str] = contextvars.ContextVar("target", default="tr")
+
+
+def lang_name(code: str | None = None) -> str:
+    return LANGUAGES.get(code or TARGET.get(), (code or "Turkish", ""))[0]
+
+
+def _localize(text: str) -> str:
+    """Prompts are written for Turkish; retarget them to the job's language."""
+    code = TARGET.get()
+    if code == "tr" or not text:
+        return text
+    return text.replace("academic / TDK usage", "standard dictionary usage").replace("Turkish", lang_name(code))
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 TERM_MODES = {
@@ -180,6 +214,7 @@ def _ollama_chat_sync(model: str, system: str, user: str, schema: dict | None, n
 
 async def _chat(model: str, effort: str, user: str, schema: dict | None = None,
                 max_tokens: int = 16000, num_ctx: int = 8192, system: str = SYSTEM_PROMPT) -> str:
+    user, system = _localize(user), _localize(system)
     if is_local(model):
         return await asyncio.to_thread(_ollama_chat_sync, model, system, user, schema, num_ctx, min(max_tokens, 6000))
 
@@ -490,19 +525,19 @@ Do not merge, skip, add or reorder lines. Return "tr" as an array of exactly {n}
 
 # ---------------------------------------------------------------- instant draft (Google)
 
-GOOGLE_URL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=tr&dt=t"
+GOOGLE_URL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl="
 
 
-def _google_one(text: str) -> str:
+def _google_one(text: str, tl: str = "tr") -> str:
     data = urllib.parse.urlencode({"q": text}).encode()
-    req = urllib.request.Request(GOOGLE_URL, data=data, headers={
+    req = urllib.request.Request(GOOGLE_URL + urllib.parse.quote(tl), data=data, headers={
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=15) as r:
         j = json.load(r)
     return "".join(part[0] for part in (j[0] or []) if part and part[0])
 
 
-def google_draft(sentences: list[str], max_chars: int = 4000) -> list[str]:
+def google_draft(sentences: list[str], tl: str = "tr", max_chars: int = 4000) -> list[str]:
     """Machine-translate every sentence in a few seconds. Used as a placeholder that the LLM
     translation replaces chunk by chunk, so subtitles exist for the whole video right away."""
     from concurrent.futures import ThreadPoolExecutor
@@ -520,14 +555,14 @@ def google_draft(sentences: list[str], max_chars: int = 4000) -> list[str]:
 
     def run(batch):
         try:
-            res = _google_one("\n".join(sentences[i] for i in batch)).split("\n")
+            res = _google_one("\n".join(sentences[i] for i in batch), tl).split("\n")
         except Exception:  # noqa: BLE001
             res = []
         if len(res) != len(batch):  # line count drifted: translate this batch one by one
             res = []
             for i in batch:
                 try:
-                    res.append(_google_one(sentences[i]))
+                    res.append(_google_one(sentences[i], tl))
                 except Exception:  # noqa: BLE001
                     res.append("")
         for i, t in zip(batch, res):
