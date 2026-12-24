@@ -16,7 +16,7 @@ from pathlib import Path
 import edge_tts
 import uvicorn
 from dotenv import load_dotenv, set_key
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
@@ -768,6 +768,51 @@ async def voices(lang: str = "tr"):
                         "label": name.split("-")[-1].replace("Neural", "").replace("Multilingual", " (çok dilli)")})
     out.sort(key=lambda x: (x["multilingual"], x["label"]))
     return out
+
+
+# ---------------------------------------------------------------- live (tab audio)
+
+@app.websocket("/live")
+async def live(ws: WebSocket):
+    """Live captions for a tab's audio. Browsers cannot set custom headers on a WebSocket, so the
+    extension is recognised by its Origin, which web pages cannot forge."""
+    if not (ws.headers.get("origin") or "").startswith("chrome-extension://"):
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    from live import LiveSession
+
+    try:
+        hello = await ws.receive_json()
+    except Exception:  # noqa: BLE001
+        await ws.close()
+        return
+    target = hello.get("target") if hello.get("target") in translator.LANGUAGES else "tr"
+    session = LiveSession(target, ws.send_json)
+
+    async def pump():
+        while not session.closed:
+            await asyncio.sleep(0.3)
+            await session.step()
+
+    await ws.send_json({"type": "status", "message": "ready"})
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            if msg.get("bytes"):
+                session.feed(msg["bytes"])
+            elif msg.get("text"):
+                cfg = json.loads(msg["text"])
+                if cfg.get("target") in translator.LANGUAGES:
+                    session.target = cfg["target"]
+    except WebSocketDisconnect:
+        pass
+    finally:
+        session.closed = True
+        task.cancel()
 
 
 @app.get("/health")

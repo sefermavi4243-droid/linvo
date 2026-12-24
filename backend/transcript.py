@@ -150,6 +150,21 @@ def _register_cuda_dlls():
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
+def whisper_model():
+    """Shared faster-whisper model (large-v3-turbo on the GPU, small on the CPU as a fallback)."""
+    global _whisper_model
+    if _whisper_model is None:
+        from faster_whisper import WhisperModel
+
+        _patch_pyav()
+        _register_cuda_dlls()
+        try:
+            _whisper_model = WhisperModel("large-v3-turbo", device="cuda", compute_type="int8_float16")
+        except Exception:  # noqa: BLE001
+            _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
+    return _whisper_model
+
+
 def _from_whisper(video_id: str, cache_dir: Path, progress=None, url: str | None = None) -> tuple[list[dict], str, str]:
     global _whisper_model
     import yt_dlp
@@ -165,14 +180,9 @@ def _from_whisper(video_id: str, cache_dir: Path, progress=None, url: str | None
     with yt_dlp.YoutubeDL({"quiet": True, "format": "bestaudio/best", "outtmpl": out_tmpl, "no_warnings": True}) as ydl:
         info = ydl.extract_info(url or f"https://www.youtube.com/watch?v={video_id}", download=True)
         path = ydl.prepare_filename(info)
-    if _whisper_model is None:
-        if progress:
-            progress("Whisper modeli yükleniyor")
-        _register_cuda_dlls()
-        try:
-            _whisper_model = WhisperModel("large-v3-turbo", device="cuda", compute_type="int8_float16")
-        except Exception:
-            _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
+    if _whisper_model is None and progress:
+        progress("Whisper modeli yükleniyor")
+    whisper_model()
     if progress:
         progress("Whisper ile yazıya dökülüyor")
     def run():
