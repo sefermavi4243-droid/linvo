@@ -5,7 +5,7 @@ const API = "http://127.0.0.1:8765";
 async function call({ path, method = "GET", body, binary = false }) {
   const res = await fetch(API + path, {
     method,
-    headers: { "X-Tercuman": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: { "X-Voxlate": "1", ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {

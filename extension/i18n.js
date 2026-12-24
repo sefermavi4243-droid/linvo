@@ -3,7 +3,7 @@
 (() => {
   const STRINGS = {
     tr: {
-      appName: "Tercüman",
+      appName: "Voxlate",
       menuTitle: "Çeviri",
       subtitles: "Altyazı",
       off: "Kapalı",
@@ -83,7 +83,7 @@
       multilingual: "çok dilli",
     },
     en: {
-      appName: "Tercüman",
+      appName: "Voxlate",
       menuTitle: "Translation",
       subtitles: "Subtitles",
       off: "Off",

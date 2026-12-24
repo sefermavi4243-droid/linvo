@@ -1,4 +1,4 @@
-"""YT Tercüman backend: captions -> instant draft + local/Claude translation -> subtitles, dubbing, summary.
+"""Voxlate backend: captions -> instant draft + local/Claude translation -> subtitles, dubbing, summary.
 
 Run:  .venv\\Scripts\\python app.py   (listens on 127.0.0.1:8765)
 """
@@ -33,7 +33,7 @@ load_dotenv(ENV_FILE)
 PORT = 8765
 PARALLEL_CHUNKS = 4
 
-app = FastAPI(title="YT Tercüman")
+app = FastAPI(title="Voxlate")
 # Only the extension may call us. The custom header forces a CORS preflight, so ordinary web pages
 # cannot trigger paid translation jobs on this local server.
 app.add_middleware(
@@ -44,9 +44,9 @@ app.add_middleware(
 )
 
 
-def require_ext_header(x_tercuman: str | None = Header(default=None)):
-    if x_tercuman != "1":
-        raise HTTPException(403, "missing X-Tercuman header")
+def require_ext_header(x_voxlate: str | None = Header(default=None)):
+    if x_voxlate != "1":
+        raise HTTPException(403, "missing X-Voxlate header")
 
 
 # ---------------------------------------------------------------- jobs
