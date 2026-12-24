@@ -35,7 +35,36 @@ load_dotenv(ENV_FILE)
 PORT = 8765
 PARALLEL_CHUNKS = 4
 
+
+
+def lower_priority() -> None:
+    """Run below normal CPU priority so the desktop, browser and games always come first."""
+    if os.name == "nt":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p  # 64-bit pseudo-handle; the default int truncates it
+        k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+        k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS)
+
+
+lower_priority()
 app = FastAPI(title="Voxlate")
+IDLE_UNLOAD_S = float(os.environ.get("YTT_IDLE_UNLOAD", "180"))
+
+
+@app.on_event("startup")
+async def _start_idle_sweeper():
+    """Every 30 s: drop Whisper from the GPU once it has been unused for IDLE_UNLOAD_S."""
+    import transcript
+
+    async def loop():
+        while True:
+            await asyncio.sleep(30)
+            transcript.release_whisper_if_idle(IDLE_UNLOAD_S)
+
+    asyncio.create_task(loop())
 # Only the extension may call us. The custom header forces a CORS preflight, so ordinary web pages
 # cannot trigger paid translation jobs on this local server.
 app.add_middleware(
@@ -736,7 +765,9 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
         try:
             audio = await _fit_clone_line(job, text, slot, ref)
             over = _wav_seconds(audio) / slot if slot > 0.3 else 1
-            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+            # A local LLM would have to share the 8 GB GPU with Chatterbox: shorten lines only with Claude.
+            short_model = "" if translator.is_local(model) else model
+            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, short_model)):
                 audio = await _fit_clone_line(job, short, slot, ref)
             return Response(audio, media_type="audio/wav")
         except Exception as e:  # noqa: BLE001 - fall back to the neural Edge voice
@@ -748,7 +779,30 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
     return Response(audio, media_type="audio/mpeg")
 
 
+_last_ollama_free = 0.0
+
+
+def _free_ollama_vram() -> None:
+    """Unload idle Ollama models so Chatterbox has the GPU to itself (at most every 20 s)."""
+    global _last_ollama_free
+    if time.time() - _last_ollama_free < 20:
+        return
+    _last_ollama_free = time.time()
+    if any(j.status == "running" and translator.is_local(j.body.model) and j.body.refine for j in JOBS.values()):
+        return  # a local refine pass is using the model right now
+    try:
+        with urllib.request.urlopen(translator.OLLAMA_URL + "/api/ps", timeout=2) as r:
+            loaded = [m["name"] for m in json.load(r).get("models", [])]
+        for name in loaded:
+            body = json.dumps({"model": name, "keep_alive": 0}).encode()
+            urllib.request.urlopen(urllib.request.Request(translator.OLLAMA_URL + "/api/generate", data=body,
+                                                          headers={"Content-Type": "application/json"}), timeout=5).read()
+    except Exception:  # noqa: BLE001 - Ollama not running: nothing to free
+        pass
+
+
 async def _fit_clone_line(job: Job, text: str, slot: float, ref: str = "speaker") -> bytes:
+    await asyncio.to_thread(_free_ollama_vram)
     audio = await _clone_synth(job, text, ref)
     try:
         return await asyncio.to_thread(_fit_clone, audio, slot)
