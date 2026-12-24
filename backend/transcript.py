@@ -115,6 +115,27 @@ def _words_from_json3(video_id: str, lang: str) -> list[dict]:
 _whisper_model = None
 
 
+def _patch_pyav():
+    """faster-whisper passes metadata_errors= to av.open(); PyAV 17+ removed that argument."""
+    import av
+
+    if getattr(av.open, "_ytt_patched", False):
+        return
+    orig = av.open
+
+    def open_compat(*args, **kwargs):
+        try:
+            return orig(*args, **kwargs)
+        except TypeError as e:
+            if "metadata_errors" not in str(e):
+                raise
+            kwargs.pop("metadata_errors", None)
+            return orig(*args, **kwargs)
+
+    open_compat._ytt_patched = True
+    av.open = open_compat
+
+
 def _register_cuda_dlls():
     """pip's nvidia-cublas / nvidia-cudnn wheels ship DLLs that Windows does not find on its own."""
     import os
@@ -129,10 +150,12 @@ def _register_cuda_dlls():
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
-def _from_whisper(video_id: str, cache_dir: Path, progress=None) -> tuple[list[dict], str, str]:
+def _from_whisper(video_id: str, cache_dir: Path, progress=None, url: str | None = None) -> tuple[list[dict], str, str]:
     global _whisper_model
     import yt_dlp
     from faster_whisper import WhisperModel
+
+    _patch_pyav()
 
     audio_dir = cache_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -140,7 +163,7 @@ def _from_whisper(video_id: str, cache_dir: Path, progress=None) -> tuple[list[d
     if progress:
         progress("Ses indiriliyor (altyazı yok, Whisper kullanılacak)")
     with yt_dlp.YoutubeDL({"quiet": True, "format": "bestaudio/best", "outtmpl": out_tmpl, "no_warnings": True}) as ydl:
-        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=True)
+        info = ydl.extract_info(url or f"https://www.youtube.com/watch?v={video_id}", download=True)
         path = ydl.prepare_filename(info)
     if _whisper_model is None:
         if progress:
@@ -207,6 +230,82 @@ def get_fragments(video_id: str, cache_dir: Path, progress=None, force_whisper: 
                 result["words"] = _words_from_json3(video_id, result["lang"])
             except Exception:  # noqa: BLE001 - fall back to interpolated timing
                 pass
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    return result
+
+
+# ---------------------------------------------------------------- any website (via yt-dlp)
+
+def _parse_vtt(text: str) -> list[dict]:
+    """Minimal WebVTT/SRT parser -> fragments. Strips tags and de-duplicates rolling captions."""
+    def secs(t: str) -> float:
+        parts = t.replace(",", ".").split(":")
+        parts = [float(x) for x in parts]
+        while len(parts) < 3:
+            parts.insert(0, 0.0)
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+    frags, last = [], ""
+    for block in re.split(r"\n\s*\n", text.replace(chr(13), "")):
+        lines = [l for l in block.split(chr(10)) if l.strip()]
+        k = next((i for i, l in enumerate(lines) if "-->" in l), None)
+        if k is None:
+            continue
+        a, b = [x.strip().split(" ")[0] for x in lines[k].split("-->")]
+        body = re.sub(r"<[^>]+>", "", " ".join(lines[k + 1:])).strip()
+        if body and body != last:
+            frags.append({"start": secs(a), "dur": max(0.2, secs(b) - secs(a)), "text": body})
+            last = body
+    return frags
+
+
+def get_fragments_url(url: str, cache_dir: Path, progress=None, force_whisper: bool = False) -> dict:
+    """Captions for a video on any site yt-dlp supports (Vimeo, Coursera, X, TED, ...): subtitles if the
+    site has them, otherwise the audio is transcribed with Whisper."""
+    import hashlib
+    import yt_dlp
+
+    key = hashlib.sha1(url.encode()).hexdigest()[:16]
+    cache = cache_dir / "transcripts" / f"url-{key}{'-w' if force_whisper else ''}.json"
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
+    result = None
+    if not force_whisper:
+        if progress:
+            progress("Sayfadaki video inceleniyor")
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "no_warnings": True}) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception as e:  # noqa: BLE001
+            raise LookupError("Bu sitedeki videoya sunucu erişemedi (giriş gerektiriyor ya da desteklenmiyor "
+                              "olabilir). Sayfa kendi altyazısını sunarsa o kullanılır.") from e
+        if info.get("entries"):
+            info = next(iter(info["entries"]))
+        lang = (info.get("language") or "").split("-")[0]
+        for kind, tracks in (("manual", info.get("subtitles") or {}), ("auto", info.get("automatic_captions") or {})):
+            tracks = {c: f for c, f in tracks.items() if c != "live_chat"}
+            # Spoken language first; unknown -> English; otherwise Whisper decides (avoids a random track).
+            codes = [c for c in tracks if lang and c.split("-")[0] == lang] or \
+                    ([] if lang else [c for c in tracks if c.split("-")[0] == "en"])
+            for code in codes[:1]:
+                fmts = {f.get("ext"): f for f in tracks[code]}
+                fmt = fmts.get("vtt") or fmts.get("srt")
+                if not fmt:
+                    continue
+                with urllib.request.urlopen(fmt["url"], timeout=30) as r:
+                    frags = _clean(_parse_vtt(r.read().decode("utf-8", "ignore")))
+                if frags:
+                    result = {"fragments": frags, "lang": code, "source": kind, "words": []}
+                    break
+            if result:
+                break
+    if result is None:
+        raw, lang, kind = _from_whisper(key, cache_dir, progress, url=url)
+        words = [w for f in raw for w in f.get("words", [])]
+        result = {"fragments": _clean(raw), "lang": lang, "source": kind, "words": words}
+    if not result["fragments"]:
+        raise LookupError("Bu videoda konuşma bulunamadı.")
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return result
