@@ -128,3 +128,28 @@
 .ytt-md { padding: 0 10px; }
 .ytt-md ul, .ytt-panel ul { padding-left: 28px; margin: 4px 0; }
 .ytt-md code, .ytt-pop code { background: rgba(255,255,255,.1); padding: 0 4px; border-radius: 4px; }
+
+/* ---------------------------------------------------------------- any website: root laid over the video */
+.ytt-root {
+  position: fixed; z-index: 2147483000; pointer-events: none;
+  font-family: Roboto, "Segoe UI", Arial, sans-serif; line-height: normal; text-align: left;
+}
+.ytt-root *, .ytt-panel * { box-sizing: border-box; }
+.ytt-root button, .ytt-panel button, .ytt-menu select {
+  text-transform: none; letter-spacing: normal; min-width: 0; min-height: 0; margin: 0; box-shadow: none;
+}
+.ytt-root .ytt-menu, .ytt-root .ytt-pop, .ytt-root .ytt-fab { pointer-events: auto; }
+.ytt-fab {
+  position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 50%;
+  border: 0; padding: 0; cursor: pointer; background: rgba(28, 28, 28, .85);
+  opacity: 0; transition: opacity .2s; display: inline-flex; align-items: center; justify-content: center;
+}
+.ytt-root.hover .ytt-fab, .ytt-fab.busy, .ytt-root .ytt-menu.open ~ .ytt-fab { opacity: 1; }
+.ytt-fab:focus-visible { opacity: 1; outline: 2px solid #fff; outline-offset: 2px; }
+.ytt-fab .ytt-dot { bottom: 6px; }
+.ytt-menu.top { top: 56px; bottom: auto; right: 12px; max-height: calc(100% - 68px); overflow-y: auto; }
+.ytt-select {
+  max-width: 150px; background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: 14px;
+  padding: 4px 10px; font: inherit; cursor: pointer; outline: none;
+}
+.ytt-select option { background: #212121; color: #fff; }

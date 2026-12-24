@@ -1,21 +1,31 @@
 (() => {
   "use strict";
+  if (globalThis.__yttLoaded) return; // guard against double injection
+  globalThis.__yttLoaded = true;
+
+  const { t } = globalThis.YTT_I18N;
+  const IS_YT = /(^|\.)youtube\.com$/.test(location.hostname);
+  const HOST = location.hostname;
 
   // ------------------------------------------------------------ settings
   const DEFAULTS = {
     model: "ollama:qwen3:8b",
     refine: false, // local LLM rewrite of the draft: measured worse than the draft with qwen3:8b
+    target: "tr",
+    uiLang: "auto",
     termMode: "hybrid",
     glossary: "",
+    voiceEngine: "edge", // edge | clone
     voice: "tr-TR-AhmetNeural",
     ttsRate: 10,
-    subMode: "bi", // off | tr | bi
+    subMode: "bi", // off | tr | bi  ("tr" = translated only, kept for stored settings)
     dub: false,
     duck: 0.15,
     fontSize: 22,
     position: 10, // % from bottom
     hideYt: true,
-    autoStart: true,
+    autoStart: true, // YouTube
+    sites: {}, // hostname -> true: auto-start on that site
   };
   let S = { ...DEFAULTS };
 
@@ -34,19 +44,20 @@
       try {
         chrome.runtime.sendMessage({ type: "api", path, ...opts }, (r) => {
           if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
-          r && r.ok ? resolve(r.data) : reject(new Error(r ? r.error : "yanıt yok"));
+          r && r.ok ? resolve(r.data) : reject(new Error(r ? r.error : t("noResponse")));
         });
       } catch (e) {
-        reject(new Error("Eklenti yenilendi, sayfayı yenile (F5)."));
+        reject(new Error(t("reloadPage")));
       }
     });
   }
 
   // ------------------------------------------------------------ state
   const st = {
-    vid: null, key: null, title: "", version: -1, status: "", message: "",
+    id: null, key: null, title: "", version: -1, status: "", message: "",
     sentences: [], terms: [], domain: "", summary: null, errors: [], progress: null,
-    current: -1, pollTimer: null, video: null, ui: null,
+    current: -1, pollTimer: null, video: null, ui: null, source: "", lang: "",
+    triedCues: false, pageTrack: null,
   };
 
   // ------------------------------------------------------------ helpers
@@ -73,9 +84,9 @@
     "M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04z",
     "M18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z",
   ];
-  const fmtTime = (t) => {
-    t = Math.max(0, Math.floor(t));
-    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  const fmtTime = (sec) => {
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
     return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
   };
   // Minimal, safe markdown: escape first, then bold / inline code / bullets.
@@ -97,27 +108,61 @@
     }
     return html + (inList ? "</ul>" : "");
   };
-  const getVid = () => (location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") : null);
-  const getTitle = () =>
-    document.querySelector("h1.ytd-watch-metadata yt-formatted-string")?.textContent?.trim() ||
-    document.title.replace(/\s*-\s*YouTube$/, "");
 
-  // Index of the last sentence that started at or before t (binary search), or -1.
-  function lastStarted(t) {
+  // ------------------------------------------------------------ site adapters
+  const ytVid = () => (location.pathname === "/watch" ? new URLSearchParams(location.search).get("v") : null);
+  const pageId = () => (IS_YT ? ytVid() : location.href.split("#")[0]);
+  const getTitle = () =>
+    (IS_YT && document.querySelector("h1.ytd-watch-metadata yt-formatted-string")?.textContent?.trim()) ||
+    document.title.replace(/\s*[-|–]\s*YouTube$/, "").trim();
+
+  // Largest visible video on the page (generic sites).
+  function pickVideo() {
+    let best = null, area = 0;
+    for (const v of document.querySelectorAll("video")) {
+      const r = v.getBoundingClientRect();
+      const a = r.width * r.height;
+      if (r.width >= 240 && r.height >= 135 && a > area && getComputedStyle(v).visibility !== "hidden") { best = v; area = a; }
+    }
+    return best;
+  }
+
+  // Captions the page already exposes as text tracks (Coursera, edX, many HTML5 players).
+  async function readTextTracks(v) {
+    const tracks = [...(v.textTracks || [])].filter((tr) => tr.kind === "subtitles" || tr.kind === "captions");
+    let best = null;
+    for (const tr of tracks) {
+      if (tr.language && tr.language.split("-")[0] === S.target.split("-")[0]) continue; // already target language
+      if (tr.mode === "disabled") tr.mode = "hidden";
+      for (let k = 0; k < 25 && (!tr.cues || !tr.cues.length); k++) await new Promise((r) => setTimeout(r, 100));
+      const n = tr.cues ? tr.cues.length : 0;
+      if (n && (!best || n > best.cues.length)) best = tr;
+    }
+    if (!best) return null;
+    const frags = [...best.cues].map((c) => ({
+      start: c.startTime, dur: Math.max(0.2, c.endTime - c.startTime),
+      text: (c.text || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(),
+    })).filter((f) => f.text);
+    const covered = frags.length ? frags[frags.length - 1].start + frags[frags.length - 1].dur : 0;
+    return { track: best, fragments: frags, lang: best.language || "", coverage: isFinite(v.duration) && v.duration > 0 ? covered / v.duration : 1 };
+  }
+
+  // ------------------------------------------------------------ timing
+  function lastStarted(time) {
     const a = st.sentences;
     let lo = 0, hi = a.length - 1, idx = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (a[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+      if (a[mid].start <= time) { idx = mid; lo = mid + 1; } else hi = mid - 1;
     }
     return idx;
   }
   // Subtitle on screen: from its start until the next one starts (at most 0.8 s after it ends).
-  function findSentence(t) {
-    const idx = lastStarted(t);
+  function findSentence(time) {
+    const idx = lastStarted(time);
     if (idx < 0) return -1;
     const s = st.sentences[idx], next = st.sentences[idx + 1];
-    return t < Math.min(next ? next.start : Infinity, s.end + 0.8) ? idx : -1;
+    return time < Math.min(next ? next.start : Infinity, s.end + 0.8) ? idx : -1;
   }
   // Time a sentence may speak for: until the next sentence starts (small pauses are borrowed).
   const slotOf = (i) => {
@@ -126,7 +171,11 @@
   };
 
   // ------------------------------------------------------------ UI
-  function buildUI(player) {
+  // YouTube: elements live inside #movie_player and the button sits in the player's control bar.
+  // Other sites: a fixed-position root is laid over the video and follows it every frame.
+  function buildUI(container) {
+    const floating = !IS_YT;
+    const root = floating ? el("div", "ytt-root") : container;
     const overlay = el("div", "ytt-overlay");
     const box = el("div", "ytt-box empty");
     const src = el("div", "ytt-src");
@@ -134,15 +183,20 @@
     box.append(src, tr);
     overlay.append(box);
     const toast = el("div", "ytt-toast");
-    player.append(overlay, toast);
+    const pop = el("div", "ytt-pop");
+    const menu = el("div", "ytt-menu" + (floating ? " top" : ""));
+    root.append(overlay, toast, pop, menu);
 
-    // Keep clicks on subtitles from toggling play/pause.
-    for (const ev of ["click", "dblclick", "mousedown", "mouseup"]) overlay.addEventListener(ev, (e) => e.stopPropagation());
+    for (const ev of ["click", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup"]) {
+      overlay.addEventListener(ev, (e) => e.stopPropagation());
+      menu.addEventListener(ev, (e) => e.stopPropagation());
+      pop.addEventListener(ev, (e) => e.stopPropagation());
+    }
 
     // Vertical drag to reposition.
     box.addEventListener("mousedown", (e) => {
       if (e.target.classList.contains("ytt-word")) return;
-      const rect = player.getBoundingClientRect();
+      const rect = root.getBoundingClientRect();
       box.classList.add("drag");
       const move = (m) => {
         const pct = ((rect.bottom - m.clientY) / rect.height) * 100;
@@ -166,28 +220,54 @@
       explain(w.textContent.replace(/[^\p{L}\p{N}\-+#.']/gu, "").replace(/\.$/, ""), s ? s.src : "", w);
     });
 
-    const pop = el("div", "ytt-pop");
-    pop.addEventListener("click", (e) => e.stopPropagation());
-    player.append(pop);
-
-    // Player button: translate icon with a thin progress ring while working.
-    const btn = el("button", "ytp-button ytt-btn");
-    btn.append(svg(ICON_TRANSLATE, 22), el("span", "ytt-dot"));
-    btn.setAttribute("aria-label", "YT Tercüman");
-    const menu = el("div", "ytt-menu");
-    menu.addEventListener("click", (e) => e.stopPropagation());
-    player.append(menu);
+    const btn = el("button", (floating ? "ytt-fab" : "ytp-button") + " ytt-btn");
+    btn.append(svg(ICON_TRANSLATE, floating ? 18 : 22), el("span", "ytt-dot"));
+    btn.setAttribute("aria-label", t("appName"));
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
+      e.preventDefault();
       menu.classList.toggle("open");
       if (menu.classList.contains("open")) renderMenu();
     });
+    for (const ev of ["mousedown", "pointerdown", "dblclick"]) btn.addEventListener(ev, (e) => e.stopPropagation());
     document.addEventListener("click", () => menu.classList.remove("open"));
-    const controls = player.querySelector(".ytp-right-controls");
-    if (controls) controls.prepend(btn);
 
-    st.ui = { player, overlay, box, src, tr, toast, pop, btn, menu, panel: null, panelTab: "transcript" };
+    if (floating) {
+      root.append(btn);
+      document.body.append(root);
+      // Show the button while the pointer is over the video, like native player controls.
+      let hideTimer;
+      document.addEventListener("mousemove", (e) => {
+        const r = root.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          root.classList.add("hover");
+          clearTimeout(hideTimer);
+          hideTimer = setTimeout(() => root.classList.remove("hover"), 2500);
+        }
+      }, { passive: true });
+    } else {
+      container.querySelector(".ytp-right-controls")?.prepend(btn);
+    }
+
+    st.ui = { root, floating, overlay, box, src, tr, toast, pop, btn, menu, panel: null, panelTab: "transcript" };
     applyStyle();
+  }
+
+  // Generic sites: keep the root glued to the video, including inside a fullscreen container.
+  function placeRoot() {
+    const ui = st.ui, v = st.video;
+    if (!ui || !ui.floating || !v) return;
+    const fs = document.fullscreenElement;
+    const parent = fs && fs !== v && fs.contains(v) ? fs : document.body;
+    if (ui.root.parentElement !== parent) parent.append(ui.root);
+    const r = v.getBoundingClientRect();
+    const st2 = ui.root.style;
+    const vis = r.width > 0 && r.height > 0;
+    st2.display = vis ? "" : "none";
+    st2.left = r.left + "px";
+    st2.top = r.top + "px";
+    st2.width = r.width + "px";
+    st2.height = r.height + "px";
   }
 
   function applyStyle() {
@@ -198,9 +278,11 @@
     src.style.fontSize = Math.round(S.fontSize * 0.7) + "px";
     src.style.display = S.subMode === "bi" ? "" : "none";
     overlay.style.display = S.subMode === "off" ? "none" : "";
-    document.documentElement.classList.toggle("ytt-hide-yt", S.hideYt && S.subMode !== "off" && st.sentences.length > 0);
-    btn.classList.toggle("on", S.subMode !== "off" || S.dub);
-    btn.title = "Türkçe altyazı ve dublaj (Shift+T, Shift+D)";
+    const hide = S.hideYt && S.subMode !== "off" && st.sentences.length > 0;
+    document.documentElement.classList.toggle("ytt-hide-yt", IS_YT && hide);
+    if (st.pageTrack) { try { st.pageTrack.mode = hide ? "hidden" : "showing"; } catch (_) {} }
+    btn.classList.toggle("on", !!st.key && (S.subMode !== "off" || S.dub));
+    btn.title = t("btnTitle");
   }
 
   function renderSubtitle(idx) {
@@ -238,24 +320,32 @@
     if (st.ui.menu.classList.contains("open")) renderMenuInfo();
   }
 
+  const SOURCE_LABEL = () => ({ auto: t("srcAuto"), manual: t("srcManual"), whisper: t("srcWhisper"), page: t("srcPage") });
+
   function renderMenuInfo() {
     const info = st.ui.menu.querySelector(".ytt-info");
     if (!info) return;
     const p = st.progress;
     const pct = p && p.total ? Math.round((100 * p.done) / p.total) : 0;
     info.textContent = "";
-    if (!st.key) { info.textContent = "Çeviri başlamadı"; return; }
-    const line = el("div", "ytt-info-text",
-      st.status === "done" ? "Hazır" + (st.source ? " · " + ({ auto: "otomatik altyazı", manual: "elle yazılmış altyazı", whisper: "Whisper" }[st.source] || st.source) : "")
-        : st.status === "error" ? st.message : `${st.message || "Hazırlanıyor"}`);
-    info.append(line);
-    if (st.status === "translating" || st.status === "transcript" || st.status === "starting") {
+    if (!st.key) { info.textContent = t("notStarted"); return; }
+    const label = st.status === "done"
+      ? t("ready") + (st.source ? " · " + (SOURCE_LABEL()[st.source] || st.source) : "")
+      : st.status === "error" ? st.message : st.message || t("preparing");
+    info.append(el("div", "ytt-info-text", label));
+    if (["translating", "transcript", "starting"].includes(st.status)) {
       const bar = el("div", "ytt-bar");
       const fill = el("i");
       fill.style.width = pct + "%";
       bar.append(fill);
       info.append(bar);
     }
+  }
+
+  let LANGS = null; // [{code, name, native}] from the backend
+  async function languages() {
+    if (!LANGS) { try { LANGS = await api("/languages"); } catch (_) { LANGS = [{ code: S.target, native: S.target }]; } }
+    return LANGS;
   }
 
   function renderMenu() {
@@ -276,11 +366,11 @@
       return g;
     };
     const toggle = (on, onPick) => {
-      const t = el("button", "ytt-switch" + (on ? " on" : ""));
-      t.setAttribute("role", "switch");
-      t.setAttribute("aria-checked", String(on));
-      t.addEventListener("click", () => onPick(!on).then(renderMenu));
-      return t;
+      const b = el("button", "ytt-switch" + (on ? " on" : ""));
+      b.setAttribute("role", "switch");
+      b.setAttribute("aria-checked", String(on));
+      b.addEventListener("click", () => onPick(!on).then(renderMenu));
+      return b;
     };
     const link = (text, fn) => {
       const b = el("button", "ytt-link", text);
@@ -288,47 +378,59 @@
       return b;
     };
 
-    menu.append(el("div", "ytt-mhead", "Türkçe çeviri"));
-    row("Altyazı", seg([["off", "Kapalı"], ["tr", "Türkçe"], ["bi", "Çift dil"]], S.subMode, (v) => saveSetting({ subMode: v })));
-    row("Sesli dublaj", toggle(S.dub, (v) => saveSetting({ dub: v })));
+    menu.append(el("div", "ytt-mhead", t("menuTitle")));
+    const sel = el("select", "ytt-select");
+    sel.setAttribute("aria-label", t("targetLang"));
+    languages().then((list) => {
+      for (const l of list) {
+        const o = el("option", null, l.native);
+        o.value = l.code;
+        if (l.code === S.target) o.selected = true;
+        sel.append(o);
+      }
+    });
+    sel.addEventListener("change", () => saveSetting({ target: sel.value }));
+    row(t("targetLang"), sel);
+    row(t("subtitles"), seg([["off", t("off")], ["tr", t("translated")], ["bi", t("bilingual")]], S.subMode, (v) => saveSetting({ subMode: v })));
+    row(t("dubbing"), toggle(S.dub, (v) => saveSetting({ dub: v })));
     if (S.dub) {
       const vol = el("input", "ytt-range");
       Object.assign(vol, { type: "range", min: 0, max: 100, step: 5, value: Math.round(S.duck * 100) });
       vol.addEventListener("change", () => saveSetting({ duck: Number(vol.value) / 100 }));
-      row("Orijinal ses", vol);
+      row(t("originalAudio"), vol);
     }
     const size = el("div", "ytt-seg");
-    for (const [d, t] of [[-3, "A−"], [3, "A+"]]) {
-      const b = el("button", "", t);
+    for (const [d, label] of [[-3, "A−"], [3, "A+"]]) {
+      const b = el("button", "", label);
       b.addEventListener("click", () => saveSetting({ fontSize: Math.max(14, Math.min(44, S.fontSize + d)) }));
       size.append(b);
     }
-    row("Yazı boyutu", size);
+    row(t("fontSize"), size);
+    if (!IS_YT) row(t("autoThisSite"), toggle(!!S.sites[HOST], (v) => saveSetting({ sites: { ...S.sites, [HOST]: v || undefined } })));
 
     menu.append(el("div", "ytt-sep"));
     const links = el("div", "ytt-links");
     links.append(
-      link("Transkript", () => openPanel("transcript")),
-      link("Terimler", () => openPanel("terms")),
-      link("Özet", () => openPanel("summary")),
-      link("SRT indir", () => downloadSrt("bi")),
+      link(t("transcript"), () => openPanel("transcript")),
+      link(t("terms"), () => openPanel("terms")),
+      link(t("summary"), () => openPanel("summary")),
+      link(t("downloadSrt"), () => downloadSrt("bi")),
     );
     menu.append(links);
-    const info = el("div", "ytt-info");
-    menu.append(info);
+    menu.append(el("div", "ytt-info"));
     const foot = el("div", "ytt-foot");
     foot.append(st.key
-      ? link("Whisper ile yeniden yazıya dök", () => startTranslation(true))
-      : link("Çeviriyi başlat", () => startTranslation(false)));
+      ? link(t("rerunWhisper"), () => startTranslation(true))
+      : link(t("startTranslation"), () => startTranslation(false)));
     menu.append(foot);
     renderMenuInfo();
   }
 
-  // ------------------------------------------------------------ panel (sits in YouTube's sidebar)
+  // ------------------------------------------------------------ panel
   function ensurePanel() {
     if (st.ui.panel && document.contains(st.ui.panel)) return st.ui.panel;
     const panel = el("div", "ytt-panel");
-    const host = document.querySelector("#secondary-inner") || document.querySelector("#secondary");
+    const host = IS_YT && (document.querySelector("#secondary-inner") || document.querySelector("#secondary"));
     if (host) host.prepend(panel);
     else { panel.classList.add("floating"); document.body.append(panel); }
     st.ui.panel = panel;
@@ -350,20 +452,20 @@
     panel.textContent = "";
     const head = el("div", "ytt-phead");
     const tabs = el("div", "ytt-tabs");
-    for (const [k, t] of [["transcript", "Transkript"], ["terms", "Terimler"], ["summary", "Özet"]]) {
-      const b = el("button", k === panelTab ? "sel" : "", t);
+    for (const [k, label] of [["transcript", t("transcript")], ["terms", t("terms")], ["summary", t("summary")]]) {
+      const b = el("button", k === panelTab ? "sel" : "", label);
       b.addEventListener("click", () => openPanel(k));
       tabs.append(b);
     }
     const close = el("button", "ytt-close", "×");
-    close.setAttribute("aria-label", "Kapat");
+    close.setAttribute("aria-label", t("close"));
     close.addEventListener("click", () => panel.classList.remove("open"));
     head.append(tabs, close);
     const body = el("div", "ytt-pbody");
     panel.append(head, body);
 
     if (panelTab === "transcript") {
-      if (!st.sentences.length) body.append(el("p", "ytt-muted", "Altyazı henüz yok."));
+      if (!st.sentences.length) body.append(el("p", "ytt-muted", t("noSubs")));
       st.sentences.forEach((s, i) => {
         const r = el("div", "ytt-line" + (s.draft ? " draft" : ""));
         r.dataset.i = i;
@@ -374,31 +476,31 @@
       highlightTranscript(st.current, true);
     } else if (panelTab === "terms") {
       if (st.domain) body.append(el("p", "ytt-muted", st.domain));
-      if (!st.terms.length) body.append(el("p", "ytt-muted", st.status === "done" ? "Terim bulunamadı." : "Terimler çıkarılıyor…"));
-      for (const t of st.terms) {
+      if (!st.terms.length) body.append(el("p", "ytt-muted", st.status === "done" ? t("noTerms") : t("extractingTerms")));
+      for (const term of st.terms) {
         const c = el("div", "ytt-term");
         const h = el("div", "ytt-th");
-        h.append(el("b", null, t.en), el("span", null, t.tr));
-        c.append(h, el("div", "ytt-tn", t.note));
+        h.append(el("b", null, term.en), el("span", null, term.tr));
+        c.append(h, el("div", "ytt-tn", term.note));
         body.append(c);
       }
     } else {
       if (!st.summary) {
-        body.append(el("p", "ytt-muted", st.summaryError ? st.summaryError : "Özet hazırlanıyor…"));
+        body.append(el("p", "ytt-muted", st.summaryError ? st.summaryError : t("summaryLoading")));
         return;
       }
       const sum = el("div", "ytt-md");
       sum.innerHTML = mdToHtml(st.summary.summary);
-      body.append(sum, el("h4", null, "Bölümler"));
+      body.append(sum, el("h4", null, t("chapters")));
       for (const c of st.summary.chapters) {
         const r = el("div", "ytt-chap");
         r.append(el("span", "ytt-time", fmtTime(c.t)), el("span", null, c.title));
         r.addEventListener("click", () => { st.video.currentTime = c.t; st.video.play(); });
         body.append(r);
       }
-      body.append(el("h4", null, "Çıkarımlar"));
+      body.append(el("h4", null, t("takeaways")));
       const ul = el("ul");
-      for (const t of st.summary.takeaways) ul.append(el("li", null, t));
+      for (const x of st.summary.takeaways) ul.append(el("li", null, x));
       body.append(ul);
     }
   }
@@ -449,7 +551,7 @@
       const blob = new Blob([r.text], { type: "application/x-subrip" });
       const a = el("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `${st.title || st.vid}.${mode === "tr" ? "tr" : "tr-en"}.srt`.replace(/[\\/:*?"<>|]/g, "_");
+      a.download = `${st.title || "video"}.${S.target}.srt`.replace(/[\\/:*?"<>|]/g, "_");
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch (e) {
@@ -466,45 +568,62 @@
   // ------------------------------------------------------------ explain
   async function explain(term, context, anchor) {
     if (!term) return;
-    const { pop, player } = st.ui;
+    const { pop, root } = st.ui;
     st.video.pause();
     const r = anchor.getBoundingClientRect();
-    const pr = player.getBoundingClientRect();
+    const pr = root.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(pr.width - 368, r.left - pr.left - 40)) + "px";
     pop.style.bottom = pr.bottom - r.top + 10 + "px";
     pop.innerHTML = "";
-    pop.append(el("div", "ytt-muted", `“${term}” açıklanıyor…`));
+    pop.append(el("div", "ytt-muted", t("explaining", term)));
     pop.classList.add("open");
     try {
-      const res = await api("/explain", { method: "POST", body: { term, context, title: st.title, model: S.model } });
+      const res = await api("/explain", { method: "POST", body: { term, context, title: st.title, model: S.model, target: S.target } });
       pop.innerHTML = mdToHtml(res.text);
     } catch (e) {
       pop.textContent = e.message;
     }
     const close = el("button", "ytt-close", "×");
+    close.setAttribute("aria-label", t("close"));
     close.addEventListener("click", () => { pop.classList.remove("open"); st.video.play(); });
     pop.prepend(close);
   }
 
   // ------------------------------------------------------------ dubbing (time-locked to the video)
-  // Each subtitle gets TTS audio fitted to its slot by the backend. Playback is slaved to the video
-  // clock: audio starts when its sentence starts, joins mid-sentence at the right offset after a
-  // seek, follows pause / play / speed changes, and is nudged back if it drifts more than 0.25 s.
-  const dub = { cache: new Map(), cur: null, savedVolume: null };
+  // Each subtitle gets TTS audio fitted to its slot. Playback is slaved to the video clock: audio
+  // starts when its sentence starts, joins mid-sentence at the right offset after a seek, follows
+  // pause / play / speed changes, and is nudged back if it drifts more than 0.25 s.
+  const dub = { cache: new Map(), cur: null, savedVolume: null, voice: null };
+
+  // A voice that can speak the target language: the chosen one if it matches, else the first native one.
+  async function resolveVoice() {
+    const base = S.target.split("-")[0];
+    if (S.voice && (S.voice.toLowerCase().startsWith(base + "-") || S.voice.includes("Multilingual"))) return S.voice;
+    try {
+      const list = await api(`/voices?lang=${encodeURIComponent(S.target)}`);
+      const native = list.filter((v) => !v.multilingual);
+      return ((native.find((v) => v.gender === "Male") || native[0] || list[0]) || {}).id || S.voice;
+    } catch (_) {
+      return S.voice;
+    }
+  }
 
   function clipFor(i) {
     const s = st.sentences[i];
-    if (!s) return null;
+    if (!s || !dub.voice) return null;
     const text = s.tr.replace(/^⚠\s*/, "");
     const slot = slotOf(i);
-    const k = `${S.voice}|${S.ttsRate}|${slot.toFixed(1)}|${text}`;
+    const clone = S.voiceEngine === "clone";
+    const k = `${S.voiceEngine}|${dub.voice}|${S.ttsRate}|${slot.toFixed(1)}|${text}`;
     let c = dub.cache.get(k);
     if (!c) {
-      c = { ready: false, failed: false, url: null, dur: 0 };
-      c.promise = api(`/dub?text=${encodeURIComponent(text)}&voice=${S.voice}&rate=${S.ttsRate}&slot=${slot.toFixed(2)}`, { binary: true })
+      c = { ready: false, url: null, dur: 0, clone };
+      const q = `/dub?text=${encodeURIComponent(text)}&voice=${dub.voice}&rate=${S.ttsRate}&slot=${slot.toFixed(2)}` +
+        (clone ? `&engine=clone&key=${encodeURIComponent(st.key)}` : "");
+      c.promise = api(q, { binary: true })
         .then((r) => {
           const bytes = Uint8Array.from(atob(r.b64), (ch) => ch.charCodeAt(0));
-          c.url = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+          c.url = URL.createObjectURL(new Blob([bytes], { type: r.type || "audio/mpeg" }));
           return new Promise((res) => {
             const a = new Audio();
             a.preload = "metadata";
@@ -513,8 +632,8 @@
             a.src = c.url;
           });
         })
-        .then(() => { c.ready = !!c.dur; c.failed = !c.dur; })
-        .catch(() => { c.failed = true; dub.cache.delete(k); });
+        .then(() => { c.ready = !!c.dur; })
+        .catch(() => { dub.cache.delete(k); });
       dub.cache.set(k, c);
       if (dub.cache.size > 80) {
         const [oldK, old] = dub.cache.entries().next().value;
@@ -531,13 +650,17 @@
 
   function dubTick() {
     const v = st.video;
-    if (!S.dub || !v || !st.sentences.length) { if (dub.cur) stopDub(); return; }
-    const t = v.currentTime;
-    const i = lastStarted(t);
+    if (!S.dub || !v || !st.sentences.length || !st.key) { if (dub.cur) stopDub(); return; }
+    if (!dub.voice) {
+      if (!dub.resolving) dub.resolving = resolveVoice().then((id) => { dub.voice = id; dub.resolving = null; });
+      return;
+    }
+    const time = v.currentTime;
+    const i = lastStarted(time);
     for (let k = Math.max(0, i); k <= i + 6; k++) clipFor(k); // prefetch the next lines
 
     const cur = dub.cur;
-    if (cur && cur.i !== i && i >= 0 && t - st.sentences[i].start < slotOf(i)) {
+    if (cur && cur.i !== i && i >= 0 && time - st.sentences[i].start < slotOf(i)) {
       // A new sentence began: let the old one finish only if it is about to end anyway.
       const left = (cur.audio.duration - cur.audio.currentTime) / (cur.audio.playbackRate || 1);
       if (!(left < 0.35 && !cur.audio.ended)) stopDub();
@@ -548,7 +671,7 @@
       a.playbackRate = dub.cur.fit * v.playbackRate;
       if (v.paused) { if (!a.paused) a.pause(); return; }
       if (dub.cur.i === i) {
-        const expected = (t - s.start) * dub.cur.fit;
+        const expected = (time - s.start) * dub.cur.fit;
         if (expected < a.duration && Math.abs(a.currentTime - expected) > 0.25) a.currentTime = expected;
       }
       if (a.paused) a.play().catch(() => {});
@@ -559,8 +682,9 @@
     const c = clipFor(i);
     if (!c || !c.ready) return; // not fetched yet: it joins at the correct offset once ready
     const slot = slotOf(i);
-    const fit = Math.min(1.25, Math.max(1, c.dur / slot)); // residual squeeze; backend already sped up TTS
-    const offset = (t - s.start) * fit;
+    // Edge audio is already re-synthesised to fit; cloned audio is fitted here (browser keeps pitch).
+    const fit = Math.min(c.clone ? 1.5 : 1.25, Math.max(1, c.dur / slot));
+    const offset = (time - s.start) * fit;
     if (offset > c.dur - 0.4) return; // too late for this line, wait for the next one
     const a = new Audio(c.url);
     a.preservesPitch = true;
@@ -573,7 +697,7 @@
   function applyDuck() {
     const v = st.video;
     if (!v) return;
-    if (S.dub) {
+    if (S.dub && st.key) {
       if (dub.savedVolume === null) dub.savedVolume = v.volume;
       v.volume = Math.min(1, dub.savedVolume * S.duck);
     } else if (dub.savedVolume !== null) {
@@ -583,19 +707,37 @@
   }
 
   // ------------------------------------------------------------ translation job
+  async function buildSource(whisper) {
+    if (IS_YT) return { type: "youtube", id: st.id };
+    const url = location.href.split("#")[0];
+    if (whisper) return { type: "cues", url, fragments: [] }; // backend transcribes the page URL
+    const page = await readTextTracks(st.video);
+    // Page captions that cover most of the video are used directly (fast, exact). Partially loaded
+    // tracks (segmented HLS subtitles) go through yt-dlp first and fall back to the page cues.
+    if (page && page.fragments.length >= 5 && (page.coverage > 0.6 || st.triedCues)) {
+      st.pageTrack = page.track;
+      return { type: "cues", url, fragments: page.fragments, lang: page.lang };
+    }
+    st.pendingCues = page && page.fragments.length >= 5 ? page : null;
+    return { type: "url", url };
+  }
+
   async function startTranslation(whisper = false) {
-    if (!st.vid) return;
+    if (!st.id || !st.video) return;
     clearTimeout(st.pollTimer);
     st.title = getTitle();
     st.status = "starting";
-    st.message = whisper ? "Whisper ile yazıya dökülüyor" : "Altyazılar hazırlanıyor";
+    st.message = whisper ? t("whisperRunning") : t("preparing");
     if (whisper) st.sentences = [];
     setStatus();
-    const vid = st.vid;
+    const id = st.id;
     try {
-      const r = await api(`/video/${vid}/start`, {
+      const source = await buildSource(whisper);
+      const r = await api("/start", {
         method: "POST",
         body: {
+          source,
+          target: S.target,
           title: st.title,
           model: S.model,
           refine: S.refine,
@@ -605,9 +747,10 @@
           whisper,
         },
       });
-      if (vid !== st.vid) return;
+      if (id !== st.id) return;
       st.key = r.key;
       applyJob(r);
+      applyDuck();
       if (r.status !== "done" && r.status !== "error") poll();
     } catch (e) {
       alertStatus(e.message);
@@ -617,8 +760,8 @@
   async function poll() {
     const key = st.key;
     try {
-      const t = st.video ? st.video.currentTime.toFixed(1) : -1;
-      const r = await api(`/job/${key}?v=${st.version}&t=${t}`);
+      const time = st.video ? st.video.currentTime.toFixed(1) : -1;
+      const r = await api(`/job/${key}?v=${st.version}&t=${time}`);
       if (key !== st.key) return;
       if (!r.unchanged) applyJob(r);
       if (r.unchanged || (r.status !== "done" && r.status !== "error")) st.pollTimer = setTimeout(poll, 1500);
@@ -636,6 +779,12 @@
       sentences: r.sentences, terms: r.terms, domain: r.domain, lang: r.lang, source: r.source, errors: r.errors,
     });
     if (r.summary) st.summary = r.summary;
+    // yt-dlp could not handle this site: use the captions the page itself exposes.
+    if (r.status === "error" && st.pendingCues && !st.triedCues) {
+      st.triedCues = true;
+      setTimeout(() => startTranslation(false), 0);
+      return;
+    }
     setStatus();
     applyStyle();
     st.current = -2; // force re-render
@@ -646,7 +795,9 @@
   // ------------------------------------------------------------ main loop
   function tick() {
     const v = st.video;
-    if (!v || !st.ui || !st.sentences.length) return;
+    if (!v || !st.ui) return;
+    placeRoot();
+    if (!st.sentences.length) return;
     const idx = findSentence(v.currentTime);
     if (idx !== st.current) renderSubtitle(idx);
     dubTick();
@@ -672,24 +823,30 @@
       }
     });
     frameLoop(v);
-    applyDuck();
   }
 
-  function onNavigate() {
-    const vid = getVid();
-    if (vid === st.vid) return;
+  function resetJob(id) {
     clearTimeout(st.pollTimer);
     stopDub();
-    Object.assign(st, { vid, key: null, version: -1, status: "", message: "", sentences: [], terms: [], domain: "",
-      summary: null, summaryError: null, errors: [], current: -1, progress: null });
+    if (dub.savedVolume !== null && st.video) { st.video.volume = dub.savedVolume; dub.savedVolume = null; }
+    Object.assign(st, { id, key: null, version: -1, status: "", message: "", sentences: [], terms: [], domain: "",
+      summary: null, summaryError: null, errors: [], current: -1, progress: null, triedCues: false,
+      pendingCues: null, pageTrack: null });
+  }
+
+  // YouTube: SPA navigation between watch pages.
+  function onNavigateYT() {
+    const vid = ytVid();
+    if (vid === st.id) return;
+    resetJob(vid);
     if (!vid) return;
-    waitForPlayer().then(() => {
+    waitForYTPlayer().then(() => {
       if (st.ui) { renderSubtitle(-1); setStatus(); applyStyle(); renderPanel(); }
       if (S.autoStart) setTimeout(startTranslation, 800); // let the title render
     });
   }
 
-  function waitForPlayer() {
+  function waitForYTPlayer() {
     return new Promise((resolve) => {
       const check = () => {
         const player = document.querySelector("#movie_player");
@@ -704,13 +861,32 @@
     });
   }
 
+  // Other sites: watch for the main video and for URL changes (SPA players).
+  function scanGeneric() {
+    const v = pickVideo();
+    if (!v) return;
+    if (!st.ui) buildUI(null);
+    if (v !== st.video) attachVideo(v);
+    const id = pageId();
+    if (id !== st.id) {
+      resetJob(id);
+      renderSubtitle(-1);
+      setStatus();
+      applyStyle();
+      if (S.sites[HOST]) setTimeout(startTranslation, 600);
+    }
+  }
+
   function saveSetting(patch) {
     return chrome.storage.sync.set(patch);
   }
 
   chrome.storage.onChanged.addListener((changes) => {
     const before = { ...S };
-    for (const [k, { newValue }] of Object.entries(changes)) if (k in DEFAULTS) S[k] = newValue;
+    for (const [k, { newValue }] of Object.entries(changes)) if (k in DEFAULTS) S[k] = newValue ?? DEFAULTS[k];
+    if (before.uiLang !== S.uiLang) globalThis.YTT_I18N.setLang(S.uiLang);
+    if (["voice", "target", "voiceEngine"].some((k) => before[k] !== S[k])) { dub.voice = null; stopDub(); }
+    if (!st.ui) return;
     applyStyle();
     if (before.dub !== S.dub || before.duck !== S.duck) {
       if (!S.dub) stopDub();
@@ -718,18 +894,21 @@
       else applyDuck();
     }
     if (before.subMode !== S.subMode) st.current = -2;
-    if (st.ui && st.ui.menu.classList.contains("open")) renderMenu();
-    const retranslate = ["model", "termMode", "glossary", "refine"].some((k) => before[k] !== S[k]);
+    if (st.ui.menu.classList.contains("open")) renderMenu();
+    const retranslate = ["model", "termMode", "glossary", "refine", "target"].some((k) => before[k] !== S[k]);
     if (retranslate && st.key) startTranslation();
   });
 
   document.addEventListener("keydown", (e) => {
-    const t = e.target;
-    if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    const el2 = e.target;
+    if (!st.ui || !e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (el2 && (el2.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el2.tagName))) return;
     if (e.code === "KeyT") {
-      const order = ["off", "tr", "bi"];
-      saveSetting({ subMode: order[(order.indexOf(S.subMode) + 1) % 3] });
+      if (!st.key) { startTranslation(); }
+      else {
+        const order = ["off", "tr", "bi"];
+        saveSetting({ subMode: order[(order.indexOf(S.subMode) + 1) % 3] });
+      }
       e.preventDefault(); e.stopPropagation();
     } else if (e.code === "KeyD") {
       saveSetting({ dub: !S.dub });
@@ -739,9 +918,15 @@
 
   chrome.storage.sync.get(DEFAULTS, (stored) => {
     S = { ...DEFAULTS, ...stored };
-    document.addEventListener("yt-navigate-finish", onNavigate);
-    setInterval(() => { if (getVid() !== st.vid) onNavigate(); }, 1000);
+    globalThis.YTT_I18N.setLang(S.uiLang);
+    if (IS_YT) {
+      document.addEventListener("yt-navigate-finish", onNavigateYT);
+      setInterval(() => { if (ytVid() !== st.id) onNavigateYT(); }, 1000);
+      onNavigateYT();
+    } else {
+      setInterval(scanGeneric, 1500);
+      scanGeneric();
+    }
     setInterval(tick, 100);
-    onNavigate();
   });
 })();

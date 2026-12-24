@@ -20,7 +20,7 @@ async function call({ path, method = "GET", body, binary = false }) {
     const buf = new Uint8Array(await res.arrayBuffer());
     let s = "";
     for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    return { b64: btoa(s) };
+    return { b64: btoa(s), type: (res.headers.get("content-type") || "audio/mpeg").split(";")[0] };
   }
   const type = res.headers.get("content-type") || "";
   return type.includes("json") ? res.json() : { text: await res.text() };
