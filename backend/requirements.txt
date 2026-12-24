@@ -1,0 +1,9 @@
+fastapi==0.168.4
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+python-dotenv==1.2.4
+anthropic==2.25.0
+youtube-transcript-api==1.2.6
+yt-dlp==2026.12.12
+edge-tts==7.4.2
+faster-whisper==1.2.1

@@ -1,0 +1,554 @@
+"""YT Tercüman backend: captions -> instant draft + local/Claude translation -> subtitles, dubbing, summary.
+
+Run:  .venv\\Scripts\\python app.py   (listens on 127.0.0.1:8765)
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import time
+import urllib.request
+from collections import OrderedDict
+from pathlib import Path
+
+import edge_tts
+import uvicorn
+from dotenv import load_dotenv, set_key
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, Field
+
+import translator
+from transcript import get_fragments
+
+ROOT = Path(__file__).parent
+ENV_FILE = ROOT / ".env"
+CACHE = ROOT / "cache"
+(CACHE / "translations").mkdir(parents=True, exist_ok=True)
+load_dotenv(ENV_FILE)
+
+PORT = 8765
+PARALLEL_CHUNKS = 4
+
+app = FastAPI(title="YT Tercüman")
+# Only the extension may call us. The custom header forces a CORS preflight, so ordinary web pages
+# cannot trigger paid translation jobs on this local server.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"chrome-extension://.*",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def require_ext_header(x_tercuman: str | None = Header(default=None)):
+    if x_tercuman != "1":
+        raise HTTPException(403, "missing X-Tercuman header")
+
+
+# ---------------------------------------------------------------- jobs
+
+class StartBody(BaseModel):
+    title: str = ""
+    model: str = translator.DEFAULT_MODEL
+    term_mode: str = "hybrid"
+    glossary: dict[str, str] = Field(default_factory=dict)
+    t: float = 0.0
+    whisper: bool = False
+    refine: bool = True  # local: improve the instant draft with the LLM in the background
+
+
+class Job:
+    def __init__(self, vid: str, key: str, body: StartBody):
+        self.vid, self.key, self.body = vid, key, body
+        self.status = "starting"  # starting|transcript|translating|done|error
+        self.message = ""
+        self.version = 0
+        self.fragments: list[dict] = []
+        self.lang = ""
+        self.source = ""
+        self.chunks: list[tuple[int, int]] = []
+        self.chunk_sentences: dict[int, list[dict]] = {}
+        self.sentences: list[dict] = []
+        self.terms: list[dict] = []
+        self.domain = ""
+        self.summary: dict | None = None
+        self.errors: list[str] = []
+        self.task: asyncio.Task | None = None
+        self.playhead = body.t  # updated by polling; the LLM refines the chunk being watched first
+        self.refined: set[int] = set()
+
+    def bump(self, message: str | None = None):
+        if message is not None:
+            self.message = message
+        self.version += 1
+
+    def snapshot(self) -> dict:
+        return {
+            "status": self.status,
+            "message": self.message,
+            "version": self.version,
+            "progress": {"done": len(self.refined) if self.refined or self.status == "translating"
+                         else len(self.chunk_sentences), "total": len(self.chunks)},
+            "lang": self.lang,
+            "source": self.source,
+            "sentences": self.sentences,
+            "terms": self.terms,
+            "domain": self.domain,
+            "summary": self.summary,
+            "errors": self.errors[-5:],
+        }
+
+
+JOBS: dict[str, Job] = {}
+
+
+def job_key(vid: str, b: StartBody) -> str:
+    raw = json.dumps([vid, b.model, b.term_mode, sorted(b.glossary.items()), b.whisper, b.refine, "v2"],
+                     ensure_ascii=False)
+    return vid + "-" + hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+def make_chunks(frags: list[dict], target: int = 60, hard_max: int = 85) -> list[tuple[int, int]]:
+    """Split fragments into chunks, preferring to cut after sentence punctuation or a pause."""
+    chunks, i, n = [], 0, len(frags)
+    while i < n:
+        end = min(i + target, n) - 1
+        if end < n - 1:
+            best = None
+            for j in range(end, min(i + hard_max, n) - 1):
+                cur, nxt = frags[j], frags[j + 1]
+                gap = nxt["start"] - (cur["start"] + cur["dur"])
+                if cur["text"].rstrip().endswith((".", "?", "!")) or gap > 0.8:
+                    best = j
+                    break
+            end = best if best is not None else min(i + hard_max, n) - 1
+        if n - 1 - end < 15:  # do not leave a tiny tail chunk
+            end = n - 1
+        chunks.append((i, end))
+        i = end + 1
+    return chunks
+
+
+def rebuild_sentences(job: Job):
+    frags = job.fragments
+    all_s = []
+    for idx in sorted(job.chunk_sentences):
+        for s in job.chunk_sentences[idx]:
+            if "start" in s:  # local pipeline: already timed
+                all_s.append({"start": s["start"], "end": s["end"], "src": s["src"], "tr": s["tr"],
+                              **({"draft": True} if s.get("draft") else {})})
+                continue
+            a, b = frags[s["from"]], frags[s["to"]]
+            all_s.append({"start": a["start"], "end": b["start"] + b["dur"], "src": s["src"], "tr": s["tr"]})
+    all_s.sort(key=lambda s: s["start"])
+    for k in range(len(all_s) - 1):
+        nxt = all_s[k + 1]["start"]
+        if all_s[k]["end"] > nxt:
+            all_s[k]["end"] = max(nxt, all_s[k]["start"] + 0.5)
+    job.sentences = all_s
+
+
+async def run_job(job: Job):
+    b = job.body
+    try:
+        job.status = "transcript"
+        job.bump("Altyazı alınıyor")
+        loop = asyncio.get_running_loop()
+
+        def progress(msg):
+            loop.call_soon_threadsafe(job.bump, msg)
+
+        data = await asyncio.to_thread(get_fragments, job.vid, CACHE, progress, b.whisper)
+        job.fragments, job.lang, job.source = data["fragments"], data["lang"], data["source"]
+        frags = job.fragments
+
+        if job.lang.lower().startswith("tr"):
+            job.chunks = [(0, len(frags) - 1)]
+            job.chunk_sentences[0] = [
+                {"from": i, "to": i, "src": f["text"], "tr": f["text"]} for i, f in enumerate(frags)
+            ]
+            rebuild_sentences(job)
+            job.status = "done"
+            job.bump("Video zaten Türkçe")
+            return
+
+        local = translator.is_local(b.model)
+        if local:
+            # Local: code segments sentences (exact per-word times when available), an instant Google
+            # draft covers the whole video in seconds, then the LLM refines 20-line chunks.
+            segs = translator.segment_heuristic(frags, word_times=data.get("words"))
+            job.chunks = [(i, min(i + 19, len(segs) - 1)) for i in range(0, len(segs), 20)]
+            job.bump("Anında çeviri hazırlanıyor")
+            try:
+                draft = await asyncio.to_thread(translator.google_draft, [x["src"] for x in segs])
+            except Exception as e:  # noqa: BLE001 - offline: LLM only
+                draft = []
+                job.errors.append(f"Taslak çeviri: {e}")
+            if draft and sum(1 for d in draft if d) > len(segs) * 0.8:
+                for k, (a, z) in enumerate(job.chunks):
+                    job.chunk_sentences[k] = [{**x, "tr": d or x["src"], "draft": True}
+                                              for x, d in zip(segs[a:z + 1], draft[a:z + 1])]
+                rebuild_sentences(job)
+                if not b.refine:
+                    job.status = "done"
+                    job.bump("Tamamlandı (hızlı çeviri)")
+                    _save(job)
+                    return
+            job.status = "translating"
+            job.bump("Yapay zeka iyileştiriyor" if job.chunk_sentences else "Çevriliyor")
+            await _run_local(job, segs)
+            return
+        segs = []
+        job.chunks = make_chunks(frags)
+        start_idx = next(
+            (k for k, (a, z) in enumerate(job.chunks) if frags[z]["start"] + frags[z]["dur"] >= b.t), 0
+        )
+        order = list(range(start_idx, len(job.chunks))) + list(range(0, start_idx))
+        job.status = "translating"
+        job.bump(f"Çevriliyor (0/{len(job.chunks)})")
+
+        sem = asyncio.Semaphore(1 if local else PARALLEL_CHUNKS)  # one GPU: run local chunks in order
+        glossary_holder = {"g": dict(b.glossary)}
+
+        async def do_chunk(idx: int):
+            a, z = job.chunks[idx]
+            if local:
+                part = segs[a:z + 1]
+                ctx = " ".join(x["src"] for x in segs[max(0, a - 3):a])
+                async with sem:
+                    trs = await translator.translate_sentences(
+                        b.model, b.title, job.domain, b.term_mode, glossary_holder["g"],
+                        [x["src"] for x in part], ctx,
+                    )
+                job.chunk_sentences[idx] = [{**x, "tr": t} for x, t in zip(part, trs)]
+                rebuild_sentences(job)
+                job.bump(f"Çevriliyor ({len(job.chunk_sentences)}/{len(job.chunks)})")
+                return
+            ctx = " ".join(f["text"] for f in frags[max(0, a - 12):a])
+            async with sem:
+                for attempt in range(2):
+                    try:
+                        sents = await translator.translate_chunk(
+                            b.model, b.title, job.domain, b.term_mode, glossary_holder["g"],
+                            frags[a:z + 1], a, ctx,
+                        )
+                        break
+                    except translator.TranslationError as e:
+                        if attempt == 1 or "anahtar" in str(e) or "kapalı" in str(e):
+                            raise
+                    except Exception as e:  # noqa: BLE001 - JSON or network glitch: retry once
+                        if attempt == 1:
+                            raise translator.TranslationError(str(e)) from e
+            job.chunk_sentences[idx] = sents
+            rebuild_sentences(job)
+            job.bump(f"Çevriliyor ({len(job.chunk_sentences)}/{len(job.chunks)})")
+
+        async def safe_chunk(idx: int):
+            try:
+                await do_chunk(idx)
+            except Exception as e:  # noqa: BLE001
+                a, z = job.chunks[idx]
+                job.errors.append(f"Bölüm {idx + 1}: {e}")
+                if local:
+                    job.chunk_sentences[idx] = [{**x, "tr": "⚠ " + x["src"]} for x in segs[a:z + 1]]
+                else:
+                    job.chunk_sentences[idx] = [
+                        {"from": i, "to": i, "src": frags[i]["text"], "tr": "⚠ " + frags[i]["text"]}
+                        for i in range(a, z + 1)
+                    ]
+                rebuild_sentences(job)
+                job.bump()
+                if "anahtar" in str(e) or "kapalı" in str(e):
+                    raise
+
+        # First chunk (where the user is watching) starts right away; term pass runs in parallel.
+        first = asyncio.create_task(safe_chunk(order[0]))
+
+        async def term_pass():
+            try:
+                res = await translator.extract_terms(b.model, b.title, frags, b.glossary)
+                job.terms = res.get("terms", [])
+                job.domain = res.get("domain", "")
+                g = {t["en"]: t["tr"] for t in job.terms if t.get("en") and t.get("tr")}
+                g.update(b.glossary)  # user glossary wins
+                glossary_holder["g"] = g
+                job.bump()
+            except Exception as e:  # noqa: BLE001 - terms are a nice-to-have
+                job.errors.append(f"Terim çıkarma: {e}")
+
+        terms = asyncio.create_task(term_pass())
+        await asyncio.gather(first, terms)
+        await asyncio.gather(*(safe_chunk(i) for i in order[1:]))
+
+        job.status = "done"
+        job.bump("Tamamlandı" + (f" ({len(job.errors)} hata)" if job.errors else ""))
+        if not job.errors:
+            _save(job)
+    except Exception as e:  # noqa: BLE001
+        job.status = "error"
+        job.bump(str(e))
+
+
+def _save(job: Job):
+    (CACHE / "translations" / f"{job.key}.json").write_text(
+        json.dumps({"fragments_source": job.source, "lang": job.lang, "sentences": job.sentences,
+                    "terms": job.terms, "domain": job.domain}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+async def _run_local(job: Job, segs: list[dict]):
+    """One GPU, one worker: always refine the untranslated chunk closest ahead of the playhead,
+    so seeking re-prioritises work. The term pass runs after the first chunk."""
+    b = job.body
+    glossary = dict(b.glossary)
+    pending = set(range(len(job.chunks)))
+
+    def next_chunk() -> int:
+        ahead = [k for k in pending if segs[job.chunks[k][1]]["end"] >= job.playhead - 2]
+        return min(ahead) if ahead else min(pending)
+
+    async def refine(k: int):
+        a, z = job.chunks[k]
+        part = segs[a:z + 1]
+        ctx = " ".join(x["src"] for x in segs[max(0, a - 3):a])
+        try:
+            trs = await translator.translate_sentences(
+                b.model, b.title, job.domain, b.term_mode, glossary, [x["src"] for x in part], ctx)
+            job.chunk_sentences[k] = [{**x, "tr": t} for x, t in zip(part, trs)]
+        except Exception as e:  # noqa: BLE001
+            job.errors.append(f"Bölüm {k + 1}: {e}")
+            if k not in job.chunk_sentences:
+                job.chunk_sentences[k] = [{**x, "tr": "⚠ " + x["src"]} for x in part]
+            if "kapalı" in str(e):
+                raise
+        job.refined.add(k)
+        pending.discard(k)
+        rebuild_sentences(job)
+        job.bump(f"Yapay zeka iyileştiriyor ({len(job.refined)}/{len(job.chunks)})")
+
+    await refine(next_chunk())
+    try:
+        res = await translator.extract_terms(b.model, b.title, job.fragments, b.glossary)
+        job.terms, job.domain = res.get("terms", []), res.get("domain", "")
+        glossary = {t["en"]: t["tr"] for t in job.terms if t.get("en") and t.get("tr")}
+        glossary.update(b.glossary)  # user glossary wins
+        job.bump()
+    except Exception as e:  # noqa: BLE001 - terms are a nice-to-have
+        if "kapalı" in str(e):
+            raise
+        job.errors.append(f"Terim çıkarma: {e}")
+    while pending:
+        await refine(next_chunk())
+    job.status = "done"
+    job.bump("Tamamlandı" + (f" ({len(job.errors)} hata)" if job.errors else ""))
+    if not any(e.startswith("Bölüm") for e in job.errors):
+        _save(job)
+
+
+def load_cached(vid: str, key: str, body: StartBody) -> Job | None:
+    f = CACHE / "translations" / f"{key}.json"
+    if not f.exists():
+        return None
+    d = json.loads(f.read_text(encoding="utf-8"))
+    job = Job(vid, key, body)
+    job.sentences, job.terms, job.domain = d["sentences"], d["terms"], d["domain"]
+    job.lang, job.source = d["lang"], d.get("fragments_source", "")
+    job.status = "done"
+    job.chunks = [(0, 0)]
+    job.chunk_sentences = {0: []}
+    job.bump("Önbellekten yüklendi")
+    return job
+
+
+@app.post("/video/{vid}/start", dependencies=[Depends(require_ext_header)])
+async def start(vid: str, body: StartBody):
+    key = job_key(vid, body)
+    job = JOBS.get(key)
+    if job and job.status != "error":
+        return {"key": key, **job.snapshot()}
+    job = load_cached(vid, key, body)
+    if job is None:
+        if not translator.is_local(body.model) and not os.environ.get("ANTHROPIC_API_KEY"):
+            raise HTTPException(400, "API anahtarı ayarlı değil. Eklenti simgesine tıklayıp anahtarı gir.")
+        job = Job(vid, key, body)
+        job.task = asyncio.create_task(run_job(job))
+    JOBS[key] = job
+    return {"key": key, **job.snapshot()}
+
+
+@app.get("/job/{key}", dependencies=[Depends(require_ext_header)])
+async def job_state(key: str, v: int = -1, t: float = -1):
+    job = JOBS.get(key)
+    if not job:
+        raise HTTPException(404, "job not found")
+    if t >= 0:
+        job.playhead = t
+    if v == job.version:
+        return {"unchanged": True, "version": job.version}
+    return job.snapshot()
+
+
+@app.post("/job/{key}/summary", dependencies=[Depends(require_ext_header)])
+async def summary(key: str):
+    job = JOBS.get(key)
+    if not job:
+        raise HTTPException(404, "job not found")
+    if job.summary is None:
+        if job.sentences:
+            timed = "\n".join(f"[{int(s['start'])}] {s['src']}" for s in job.sentences)
+        elif job.fragments:
+            timed = "\n".join(f"[{int(f['start'])}] {f['text']}" for f in job.fragments)
+        else:
+            raise HTTPException(409, "Önce altyazı yüklenmeli")
+        try:
+            job.summary = await translator.summarize(job.body.model, job.body.title, timed)
+        except translator.TranslationError as e:
+            raise HTTPException(502, str(e)) from e
+        job.bump()
+    return job.summary
+
+
+def _fmt_srt_time(t: float) -> str:
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+
+@app.get("/job/{key}/srt", dependencies=[Depends(require_ext_header)])
+async def srt(key: str, mode: str = "tr"):
+    job = JOBS.get(key)
+    if not job:
+        raise HTTPException(404, "job not found")
+    out = []
+    for i, s in enumerate(job.sentences, 1):
+        text = s["tr"] if mode == "tr" else f"{s['tr']}\n{s['src']}"
+        out.append(f"{i}\n{_fmt_srt_time(s['start'])} --> {_fmt_srt_time(s['end'])}\n{text}\n")
+    return PlainTextResponse("\n".join(out), media_type="application/x-subrip")
+
+
+class ExplainBody(BaseModel):
+    term: str
+    context: str = ""
+    title: str = ""
+    model: str = translator.DEFAULT_MODEL
+
+
+EXPLAIN_CACHE: OrderedDict[str, str] = OrderedDict()
+
+
+@app.post("/explain", dependencies=[Depends(require_ext_header)])
+async def explain(body: ExplainBody):
+    k = f"{body.model}|{body.term.lower()}|{body.context}"
+    if k not in EXPLAIN_CACHE:
+        try:
+            EXPLAIN_CACHE[k] = await translator.explain_term(body.model, body.term, body.context, body.title)
+        except translator.TranslationError as e:
+            raise HTTPException(502, str(e)) from e
+        if len(EXPLAIN_CACHE) > 500:
+            EXPLAIN_CACHE.popitem(last=False)
+    return {"text": EXPLAIN_CACHE[k]}
+
+
+# ---------------------------------------------------------------- TTS
+
+TTS_DIR = CACHE / "tts"
+TTS_DIR.mkdir(parents=True, exist_ok=True)
+EDGE_BYTES_PER_SEC = 48000 / 8  # edge-tts streams 24 kHz 48 kbit/s mono MP3 (constant bitrate)
+
+
+async def _synth(text: str, voice: str, rate: int) -> bytes:
+    f = TTS_DIR / (hashlib.sha1(f"{voice}|{rate}|{text}".encode()).hexdigest() + ".mp3")
+    if f.exists():
+        return f.read_bytes()
+    buf = bytearray()
+    for attempt in range(2):
+        try:
+            buf.clear()
+            async for chunk in edge_tts.Communicate(text, voice, rate=f"{rate:+d}%").stream():
+                if chunk["type"] == "audio":
+                    buf.extend(chunk["data"])
+            break
+        except Exception as e:  # noqa: BLE001
+            if attempt == 1:
+                raise HTTPException(502, f"TTS hatası: {e}") from e
+    f.write_bytes(buf)
+    return bytes(buf)
+
+
+@app.get("/dub", dependencies=[Depends(require_ext_header)])
+async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0):
+    """TTS for one subtitle, re-synthesised faster when it would overrun its time slot.
+
+    Speeding up inside the TTS engine keeps the voice natural (no pitch or artefacts), unlike
+    stretching the finished audio. The client absorbs any small remainder with playbackRate."""
+    audio = await _synth(text, voice, rate)
+    dur = len(audio) / EDGE_BYTES_PER_SEC
+    if slot > 0.3 and dur > slot * 1.03:
+        need = (1 + rate / 100) * dur / slot  # speed factor relative to normal speech
+        fitted = min(60, max(rate, int(need * 100 - 100) + 3))
+        if fitted > rate:
+            audio = await _synth(text, voice, fitted)
+    return Response(audio, media_type="audio/mpeg")
+
+
+@app.get("/tts", dependencies=[Depends(require_ext_header)])
+async def tts(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0):
+    return Response(await _synth(text, voice, rate), media_type="audio/mpeg")
+
+
+# ---------------------------------------------------------------- config
+
+class ConfigBody(BaseModel):
+    api_key: str
+
+
+@app.get("/config", dependencies=[Depends(require_ext_header)])
+async def get_config():
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    return {"has_key": bool(key), "key_hint": f"…{key[-4:]}" if key else "", "default_model": translator.DEFAULT_MODEL}
+
+
+@app.post("/config", dependencies=[Depends(require_ext_header)])
+async def set_config(body: ConfigBody):
+    key = body.api_key.strip()
+    if not key.startswith("sk-ant-"):
+        raise HTTPException(400, "Anahtar 'sk-ant-' ile başlamalı")
+    ENV_FILE.touch(exist_ok=True)
+    set_key(str(ENV_FILE), "ANTHROPIC_API_KEY", key)
+    os.environ["ANTHROPIC_API_KEY"] = key
+    return {"ok": True}
+
+
+@app.get("/models", dependencies=[Depends(require_ext_header)])
+async def models():
+    """Local Ollama chat models (embedding models filtered out) plus the Claude models."""
+    local, err = [], ""
+    try:
+        def fetch():
+            with urllib.request.urlopen(translator.OLLAMA_URL + "/api/tags", timeout=3) as r:
+                return json.load(r)
+        tags = await asyncio.to_thread(fetch)
+        for m in tags.get("models", []):
+            fam = " ".join(m.get("details", {}).get("families") or []) + m["name"]
+            if any(x in fam.lower() for x in ("bert", "bge", "embed", "nomic")):
+                continue
+            local.append({"id": "ollama:" + m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)})
+    except Exception as e:  # noqa: BLE001
+        err = "Ollama kapalı"
+    return {"local": local, "ollama_error": err}
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "time": time.time()}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

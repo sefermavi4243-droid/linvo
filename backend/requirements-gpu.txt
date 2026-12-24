@@ -1,0 +1,3 @@
+# Optional: CUDA libraries for Whisper on an NVIDIA GPU (used only for videos without captions).
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40

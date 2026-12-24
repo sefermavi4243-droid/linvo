@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+backend/.venv/
+
+# Secrets
+.env
+backend/.env
+
+# Runtime data (transcripts, translations, TTS audio)
+backend/cache/
+
+# Local tool state
+.impeccable/
+extension/.impeccable/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

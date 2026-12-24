@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>YT Tercüman</title>
+<style>
+  :root {
+    --bg: #0f0f0f; --card: #1c1c1c; --field: #272727; --line: rgba(255,255,255,.08);
+    --text: #f1f1f1; --muted: #aaa; --accent: #f00; --ok: #2ba640; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { width: 360px; margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.45 Roboto, "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; }
+  header img { width: 28px; height: 28px; border-radius: 7px; }
+  header h1 { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: .1px; }
+  header .ver { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 2px; }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 12px; background: var(--card); font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #666; }
+  .pill.ok::before { background: var(--ok); }
+  .pill.bad { color: var(--bad); }
+  .pill.bad::before { background: var(--bad); }
+
+  .note { margin: 0 12px 10px; padding: 8px 12px; border-radius: 8px; background: rgba(255,107,107,.1);
+    color: #ffc9c9; font-size: 12.5px; display: none; }
+  .note.show { display: block; }
+  code { background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 4px; font-size: 12px; }
+
+  main { padding: 0 12px 12px; display: grid; gap: 10px; }
+  section { background: var(--card); border-radius: 12px; padding: 4px 0; }
+  section h2 { margin: 0; padding: 10px 14px 4px; font-size: 12px; font-weight: 500; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .6px; }
+  .field { padding: 8px 14px; }
+  .field > span { display: block; margin-bottom: 6px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; min-height: 40px; }
+  .row + .row, .field + .row { border-top: 1px solid var(--line); }
+  small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 8px 14px 10px; }
+  .two span { display: block; margin-bottom: 6px; }
+
+  select, input[type=password], textarea {
+    width: 100%; background: var(--field); color: var(--text); border: 1px solid transparent;
+    border-radius: 8px; padding: 8px 10px; font: inherit; outline: none; transition: border-color .15s;
+  }
+  select { appearance: none; padding-right: 30px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23aaa'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 11px center; }
+  select:focus, input:focus, textarea:focus { border-color: rgba(255,255,255,.35); }
+  optgroup, option { background: #212121; }
+  textarea { height: 78px; resize: vertical; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; }
+
+  /* Switch: a styled checkbox, so popup.js keeps reading .checked */
+  input[type=checkbox] { appearance: none; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px;
+    background: rgba(255,255,255,.25); position: relative; cursor: pointer; transition: background .15s; }
+  input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; transition: transform .15s; }
+  input[type=checkbox]:checked { background: var(--accent); }
+  input[type=checkbox]:checked::after { transform: translateX(16px); }
+  input[type=checkbox]:focus-visible { outline: 2px solid rgba(255,255,255,.6); outline-offset: 2px; }
+  label.row { cursor: pointer; }
+
+  details summary { list-style: none; cursor: pointer; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--muted);
+    border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+  details[open] summary::after { transform: rotate(225deg); }
+  .keyrow { display: flex; gap: 8px; padding: 0 14px; }
+  button { background: var(--text); color: var(--bg); border: 0; border-radius: 18px; padding: 0 16px;
+    font: 500 13px Roboto, "Segoe UI", sans-serif; cursor: pointer; height: 35px; flex: none; }
+  button:hover { background: #d9d9d9; }
+
+  footer { padding: 2px 16px 14px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  kbd { font: 12px Roboto, sans-serif; background: var(--field); border-radius: 4px; padding: 1px 5px; color: var(--text); }
+</style>
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="">
+    <h1>YT Tercüman <span class="ver" id="ver"></span></h1>
+    <span id="server" class="pill">Kontrol ediliyor</span>
+  </header>
+  <div id="note" class="note"></div>
+
+  <main>
+    <section>
+      <h2>Çeviri</h2>
+      <div class="field">
+        <span>Model</span>
+        <select id="model">
+          <optgroup id="localGroup" label="Yerel (Ollama, ücretsiz)"></optgroup>
+          <optgroup label="Claude API (ücretli, en iyi kalite)">
+            <option value="claude-opus-5-5">Claude Opus 5.5</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
+          </optgroup>
+        </select>
+      </div>
+      <label class="row">
+        <div>Yapay zeka ile iyileştir<small>Anında çeviriyi seçili modelle arka planda yeniden çevirir. Claude ile önerilir.</small></div>
+        <input id="refine" type="checkbox">
+      </label>
+      <label class="row">
+        <div>Her videoda otomatik başlat</div>
+        <input id="autoStart" type="checkbox">
+      </label>
+      <label class="row">
+        <div>YouTube altyazısını gizle</div>
+        <input id="hideYt" type="checkbox">
+      </label>
+    </section>
+
+    <section>
+      <h2>Terimler</h2>
+      <div class="field">
+        <span>Terim politikası</span>
+        <select id="termMode">
+          <option value="hybrid">Karma: İngilizce terim + ilk geçişte Türkçesi</option>
+          <option value="turkish">Türkçe karşılık kullan</option>
+          <option value="english">Teknik terimler İngilizce kalsın</option>
+        </select>
+      </div>
+      <div class="field">
+        <span>Kişisel sözlük</span>
+        <textarea id="glossary" spellcheck="false" placeholder="overfitting = aşırı öğrenme&#10;inference = çıkarım"></textarea>
+        <small>Her satıra bir terim: <code>terim = karşılık</code></small>
+      </div>
+    </section>
+
+    <section>
+      <h2>Dublaj</h2>
+      <div class="two">
+        <div><span>Ses</span>
+          <select id="voice">
+            <option value="tr-TR-AhmetNeural">Ahmet</option>
+            <option value="tr-TR-EmelNeural">Emel</option>
+          </select></div>
+        <div><span>Temel hız</span>
+          <select id="ttsRate">
+            <option value="0">Normal</option><option value="10">+%10</option><option value="20">+%20</option><option value="35">+%35</option>
+          </select></div>
+      </div>
+    </section>
+
+    <section>
+      <details id="claudeBox">
+        <summary>Claude API anahtarı</summary>
+        <div class="keyrow"><input id="key" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="saveKey">Kaydet</button></div>
+        <div class="field"><small>Yalnızca Claude modelleri için gerekir. Anahtar sadece bilgisayarındaki <code>backend/.env</code> dosyasına yazılır.</small></div>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <span><kbd>Shift</kbd>+<kbd>T</kbd> altyazı</span>
+    <span><kbd>Shift</kbd>+<kbd>D</kbd> dublaj</span>
+    <span>İngilizce kelimeye tıkla: açıklama</span>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>
