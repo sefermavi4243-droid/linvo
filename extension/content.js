@@ -27,7 +27,7 @@
     fontSize: 22,
     position: 10, // % from bottom
     hideYt: true,
-    autoStart: true, // YouTube
+    autoStart: false, // YouTube: translate as soon as a video opens (off: start from the player button or Shift+T)
     sites: {}, // hostname -> true: auto-start on that site
   };
   let S = { ...DEFAULTS };
@@ -830,6 +830,7 @@
   function tick() {
     const v = st.video;
     if (!v || !st.ui) return;
+    if (document.hidden && !S.dub) return; // background tab: nothing to show
     placeRoot();
     if (!st.sentences.length) return;
     const idx = findSentence(v.currentTime);
@@ -840,7 +841,11 @@
   // Frame-accurate while playing (requestVideoFrameCallback), plus a timer for paused / hidden states.
   function frameLoop(v) {
     if (!v.requestVideoFrameCallback) return;
-    const step = () => { if (st.video === v) { tick(); v.requestVideoFrameCallback(step); } };
+    const step = () => {
+      if (st.video !== v) return;
+      if (st.sentences.length && !document.hidden) tick(); // idle videos cost nothing per frame
+      v.requestVideoFrameCallback(step);
+    };
     v.requestVideoFrameCallback(step);
   }
 
@@ -897,6 +902,7 @@
 
   // Other sites: watch for the main video and for URL changes (SPA players).
   function scanGeneric() {
+    if (document.hidden) return;
     const v = pickVideo();
     if (!v) return;
     if (!st.ui) buildUI(null);
@@ -1013,7 +1019,12 @@
     document.addEventListener("fullscreenchange", placeLiveBar);
   }
 
-  chrome.storage.sync.get(DEFAULTS, (stored) => {
+  chrome.storage.sync.get({ ...DEFAULTS, autoOffV1: false }, (stored) => {
+    if (!stored.autoOffV1) {
+      // Earlier versions started translating every video automatically; start manually from now on.
+      Object.assign(stored, { autoStart: false, sites: {}, dub: false, autoOffV1: true });
+      saveSetting({ autoStart: false, sites: {}, dub: false, autoOffV1: true });
+    }
     S = { ...DEFAULTS, ...stored };
     globalThis.YTT_I18N.setLang(S.uiLang);
     if (IS_YT) {
@@ -1024,6 +1035,6 @@
       setInterval(scanGeneric, 1500);
       scanGeneric();
     }
-    setInterval(tick, 100);
+    setInterval(tick, 250); // paused / seeking states; playback runs on requestVideoFrameCallback
   });
 })();

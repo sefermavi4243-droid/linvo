@@ -11,7 +11,7 @@ const FIELDS = {
   elevenModel: "eleven_multilingual_v2",
   cloneRef: "speaker",
   ttsRate: 10,
-  autoStart: true,
+  autoStart: false,
   hideYt: true,
   uiLang: "auto",
 };
