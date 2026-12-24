@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voxlate player menu</title>
+<link rel="stylesheet" href="../../extension/content.css">
+<style>
+  html, body { margin: 0; background: #000; }
+  .player { position: relative; width: 1456px; height: 818px; overflow: hidden;
+    background: url(../assets/_frame.png) center / cover; font-family: Roboto, "Segoe UI", Arial, sans-serif; }
+  .controls { position: absolute; left: 0; right: 0; bottom: 0; height: 120px; display: flex; align-items: flex-end;
+    padding: 0 12px 10px; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .progress { position: absolute; left: 12px; right: 12px; bottom: 54px; height: 4px; background: rgba(255,255,255,.25); }
+  .progress i { display: block; width: 18%; height: 100%; background: #f00; }
+  .right { margin-left: auto; display: flex; gap: 6px; }
+  .right .fake { width: 40px; height: 40px; border-radius: 50%; }
+  .ytt-btn { width: 48px; height: 48px; background: transparent; border: 0; cursor: pointer; }
+  .ytt-menu { bottom: 64px; }
+</style>
+</head>
+<body>
+  <div class="player" id="p"></div>
+  <script src="../../extension/i18n.js"></script>
+  <script>
+    const { t } = YTT_I18N;
+    YTT_I18N.setLang("en");
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const p = document.getElementById("p");
+
+    // Bilingual subtitle: real line from the translation server (English -> Japanese).
+    const ov = el("div", "ytt-overlay"); ov.style.bottom = "17%"; ov.style.right = "560px";
+    const box = el("div", "ytt-box");
+    const src = el("div", "ytt-src", "Each one of these holds a number that represents the grayscale value of the corresponding pixel.");
+    const tr = el("div", "ytt-tr", "これらのそれぞれには、対応するピクセルのグレースケール値を表す数値が保持されます。");
+    src.style.fontSize = "17px"; tr.style.fontSize = "25px";
+    box.append(src, tr); ov.append(box); p.append(ov);
+
+    // Player bar with the Voxlate button.
+    const bar = el("div", "controls"); bar.append(el("div", "progress"));
+    bar.lastChild.append(el("i"));
+    const right = el("div", "right");
+    const btn = el("button", "ytp-button ytt-btn on");
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04z"/><path d="M18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg><span class="ytt-dot"></span>';
+    right.append(btn); bar.append(right); p.append(bar);
+
+    // The real menu markup and strings (see renderMenu in content.js).
+    const menu = el("div", "ytt-menu open");
+    const row = (label, control) => { const r = el("div", "ytt-row"); r.append(el("span", "ytt-label", label), control); menu.append(r); };
+    const seg = (opts, sel) => { const g = el("div", "ytt-seg"); opts.forEach((o) => g.append(el("button", o === sel ? "sel" : "", o))); return g; };
+    menu.append(el("div", "ytt-mhead", t("menuTitle")));
+    const s = el("select", "ytt-select"); s.append(el("option", null, "日本語")); row(t("targetLang"), s);
+    row(t("subtitles"), seg([t("off"), t("translated"), t("bilingual")], t("bilingual")));
+    const sw = el("button", "ytt-switch on"); row(t("dubbing"), sw);
+    const vol = el("input", "ytt-range"); Object.assign(vol, { type: "range", min: 0, max: 100, value: 15 }); row(t("originalAudio"), vol);
+    row(t("fontSize"), seg(["A−", "A+"], ""));
+    menu.append(el("div", "ytt-sep"));
+    const links = el("div", "ytt-links");
+    [t("transcript"), t("terms"), t("summary"), t("downloadSrt")].forEach((x) => links.append(el("button", "ytt-link", x)));
+    menu.append(links);
+    const info = el("div", "ytt-info"); info.append(el("div", "ytt-info-text", t("ready") + " · " + t("srcManual"))); menu.append(info);
+    p.append(menu);
+  </script>
+</body>
+</html>

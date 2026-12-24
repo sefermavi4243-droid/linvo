@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voxlate architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #0d1117; --card: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e; --red: #ff3355; --blue: #58a6ff; --green: #3fb950; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 600px; background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans", sans-serif; }
+  .wrap { position: relative; width: 1280px; height: 600px; padding: 44px 48px; }
+  h2 { font: 600 22px Sora, sans-serif; letter-spacing: -.3px; }
+  h2 span { color: var(--muted); font: 400 15px "IBM Plex Sans"; margin-left: 10px; }
+  .col { position: absolute; top: 110px; display: flex; flex-direction: column; gap: 14px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .box b { display: block; font-weight: 500; font-size: 15.5px; }
+  .box small { display: block; color: var(--muted); font-size: 13px; margin-top: 3px; line-height: 1.4; }
+  .box code { font: 12.5px "IBM Plex Mono", monospace; color: var(--blue); }
+  .tag { display: inline-block; font: 500 11px "IBM Plex Sans"; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .hl { border-color: rgba(255, 51, 85, .55); }
+  .ok { border-color: rgba(63, 185, 80, .45); }
+  svg { position: absolute; inset: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h2>How Voxlate works <span>Chrome extension + local server on 127.0.0.1</span></h2>
+
+  <div class="col" style="left:48px;width:300px">
+    <span class="tag">Browser</span>
+    <div class="box"><b>Any video page</b><small>YouTube, TED, Coursera, any HTML5 player</small></div>
+    <div class="box hl"><b>content.js</b><small>Subtitle overlay, dubbing engine locked to the video clock, menu and panel</small></div>
+    <div class="box"><b>background.js</b><small>All traffic to the local server goes through the service worker</small></div>
+  </div>
+
+  <div class="col" style="left:450px;width:380px">
+    <span class="tag">Local server · FastAPI :8765</span>
+    <div class="box"><b>1 · Captions</b><small>Page text tracks → yt-dlp (1000+ sites, word timestamps) → Whisper large-v3-turbo</small></div>
+    <div class="box"><b>2 · Sentences</b><small>Real per-word times give exact sentence boundaries</small></div>
+    <div class="box hl"><b>3 · Translation</b><small>Instant draft for the whole video in seconds, optional refinement with Ollama or Claude</small></div>
+    <div class="box"><b>4 · Dubbing</b><small>TTS fitted to each sentence's time slot</small></div>
+  </div>
+
+  <div class="col" style="left:930px;width:302px">
+    <span class="tag">Voices</span>
+    <div class="box"><b>Neural voices</b><small>Edge TTS · 40+ languages, re-synthesised faster when a line would overrun</small></div>
+    <div class="box ok"><b>Speaker's own voice</b><small>Chatterbox Multilingual on your GPU · <code>:8766</code> · 23 languages</small></div>
+    <span class="tag" style="margin-top:10px">Models</span>
+    <div class="box"><b>Ollama · Claude API</b><small>Optional: term-consistent refinement, summaries, word explanations</small></div>
+  </div>
+
+  <svg viewBox="0 0 1280 600">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5 0 10z" fill="#8b949e"/></marker></defs>
+    <g stroke="#8b949e" stroke-width="1.5" fill="none" marker-end="url(#a)">
+      <path d="M348 330 C 400 330, 400 200, 446 200"/>
+      <path d="M830 200 C 880 200, 880 190, 926 190"/>
+      <path d="M830 440 C 880 440, 880 300, 926 300"/>
+      <path d="M830 360 C 880 360, 880 450, 926 450"/>
+    </g>
+  </svg>
+</div>
+</body>
+</html>
