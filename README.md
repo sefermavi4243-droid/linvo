@@ -65,7 +65,7 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
 - **Translation model:** instant draft, optional refinement with a local Ollama model or Claude
 - **Three voice engines:**
   - *Neural voices* (Edge TTS), free, native per language
-  - *Speaker's own voice* (Chatterbox Multilingual, MIT, 23 languages) on your GPU
+  - *Chatterbox* (MIT, 23 languages) on your GPU: imitate the video's speaker, or your own recorded voice for accent-free dubbing
   - *ElevenLabs* with your own API key, the most natural option (Multilingual v2 or Flash v2.5)
 - **Term policy and personal glossary** for consistent technical vocabulary
 - **Live translation** of the current tab and the **vocabulary** notebook
