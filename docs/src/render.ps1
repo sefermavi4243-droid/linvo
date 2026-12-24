@@ -10,7 +10,8 @@ $shots = @(
   @{ page = "menu.html";         file = "player-menu.png";  w = 1456; h = 818 },
   @{ page = "popup.html";        file = "popup.png";        w = 360;  h = 900 },
   @{ page = "architecture.html"; file = "architecture.png"; w = 1280; h = 600 },
-  @{ page = "review.html";       file = "review.png";       w = 900;  h = 700 }
+  @{ page = "review.html";       file = "review.png";       w = 900;  h = 700 },
+  @{ page = "live.html";         file = "live.png";         w = 1280; h = 720 }
 )
 foreach ($s in $shots) {
   $url = "file:///" + ((Join-Path $src $s.page) -replace "\\", "/")

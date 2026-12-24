@@ -49,6 +49,7 @@ Most video translators either need a subscription, send everything to a cloud se
 - Text size controls, transcript, term list, summary
 - SRT export
 - Click any word for a short explanation
+- Save words to a spaced-repetition notebook
 - Shortcuts: `Shift+T` subtitles, `Shift+D` dubbing
 
 On YouTube the button sits in the player bar. On other sites it appears on the video when you hover.
@@ -66,12 +67,33 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
   - *Neural voices* (Edge TTS), native per language
   - *Speaker's own voice* (Chatterbox Multilingual, MIT, 23 languages) on your GPU
 - **Term policy and personal glossary** for consistent technical vocabulary
+- **Live translation** of the current tab and the **vocabulary** notebook
 - **Interface** in English and Turkish
 
 </td>
 <td width="38%"><img src="docs/assets/popup.png" alt="Voxlate settings popup"></td>
 </tr>
 </table>
+
+### Live translation
+
+<p align="center"><img src="docs/assets/live.png" alt="Live captions bar translating a tab's audio from English to Turkish" width="88%"></p>
+
+Translate a live stream, a meeting or any tab that plays audio. Click **Translate this tab** in the popup. Voxlate captures the tab's sound, keeps it audible, and streams it to the local server. Whisper transcribes each sentence when the speaker pauses, with a partial line about every 2 seconds while they are still talking.
+
+### Vocabulary notebook
+
+<p align="center"><img src="docs/assets/review.png" alt="Flashcard review page with spaced-repetition grading" width="72%"></p>
+
+Click a word in the subtitles, then **Save word**. Voxlate keeps the word, its explanation, the sentence, the translation and a link back to the moment in the video. Review with spaced-repetition flashcards (keyboard: `Space`, `1`–`4`) or export everything to Anki as CSV.
+
+### Dubbing that fits
+
+Translated speech is often 30–70 % longer than the original. Voxlate fits every line to its time slot in steps:
+
+1. Neural voices are re-synthesised faster. Cloned voices get padding and long pauses trimmed, then a pitch-preserving speed-up of up to 1.3×.
+2. If a line still overruns, the translation model writes a shorter version of it and that is spoken instead.
+3. The browser absorbs any small remainder.
 
 ### Caption sources
 
@@ -87,7 +109,8 @@ Voxlate picks the best source available for each video, in this order:
 
 - **Sentences.** Caption fragments are regrouped into full sentences using word timings and pauses, so a subtitle never cuts a sentence in half.
 - **Translation.** An instant draft covers the whole video first. An optional refinement pass with Ollama or Claude then improves it in the background, starting from where you are watching.
-- **Dubbing.** Each sentence is synthesised to fit its time slot. If a line runs long, it is re-synthesised faster rather than cut off.
+- **Dubbing.** Each sentence is synthesised to fit its time slot: faster synthesis, trimmed pauses, and a shorter line from the model when needed.
+- **Live.** Tab audio is captured in an offscreen document and streamed as 16 kHz PCM over a WebSocket to the server, which cuts speech at pauses and runs Whisper on each sentence.
 - **Playback.** The client keeps the dub locked to the video. It corrects drift above 0.25 s and adjusts playback rate when needed.
 
 ## Quick start
@@ -124,7 +147,8 @@ Then load the extension:
 - **Google Translate.** Caption text is sent for the instant draft.
 - **Anthropic.** Caption text is sent only if you select a Claude model.
 - **Microsoft Edge TTS.** Translated text is sent only if you use neural voices.
-- **Voice cloning and Whisper.** Both run fully on your machine.
+- **Voice cloning, Whisper and live audio.** All run on your machine. Tab audio is captured only after you click **Translate this tab** and stops when you click **Stop** or close the tab.
+- **Vocabulary.** Saved words stay in the browser's local extension storage.
 
 ## Known limitations
 
@@ -137,6 +161,7 @@ Then load the extension:
 ```
 extension/      Chrome MV3 extension (content script, popup, service worker, i18n)
 backend/        FastAPI server: captions, segmentation, translation, TTS
+  live.py           live tab-audio captions (WebSocket /live)
   voice_server.py   optional Chatterbox voice-cloning server on :8766
 docs/           README images and the HTML sources used to render them
 ```
@@ -152,6 +177,8 @@ The README images are rendered from `docs/src/*.html` with headless Chrome: `pow
 - **42 dilde anında çift dilli altyazı:** videonun tamamı birkaç saniyede çevrilir.
 - **Videoyla senkron dublaj:** doğal Edge sesleriyle ya da konuşmacının kendi sesiyle (Chatterbox, yerel GPU).
 - **Terim paneli ve kişisel sözlük:** mühendislik ve yapay zekâ videoları için tutarlı terimler.
+- **Canlı çeviri:** canlı yayın, toplantı ya da sesi olan herhangi bir sekme.
+- **Kelime defteri:** aralıklı tekrar kartları ve Anki için CSV.
 - **Diğer araçlar:** transkript, özet, SRT indirme, kelimeye tıklayıp açıklama.
 
 **Kurulum:**

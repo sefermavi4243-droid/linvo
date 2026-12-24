@@ -7,7 +7,7 @@ window.MOCK_SETTINGS = Object.assign({
 
 window.chrome = {
   runtime: {
-    getManifest: () => ({ version: "2.0.0" }),
+    getManifest: () => ({ version: "2.1.0" }),
     sendMessage(msg, cb) {
       const p = msg.path.split("?")[0];
       const data = {
