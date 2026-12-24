@@ -688,7 +688,9 @@
     }
     const time = v.currentTime;
     const i = lastStarted(time);
-    for (let k = Math.max(0, i); k <= i + 6; k++) clipFor(k); // prefetch the next lines
+    // Prefetch the next lines; GPU voice cloning gets a shorter queue so it does not run nonstop.
+    const ahead = S.voiceEngine === "clone" ? 3 : 6;
+    for (let k = Math.max(0, i); k <= i + ahead; k++) clipFor(k);
 
     const cur = dub.cur;
     if (cur && cur.i !== i && i >= 0 && time - st.sentences[i].start < slotOf(i)) {
