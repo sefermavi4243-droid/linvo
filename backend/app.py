@@ -584,27 +584,105 @@ async def _clone_synth(job: Job, text: str) -> bytes:
     return audio
 
 
+CLONE_MAX_TEMPO = 1.3  # beyond this, sped-up speech stops sounding natural; the client may add up to 1.2x more
+
+
+def _fit_clone(audio: bytes, slot: float) -> bytes:
+    """Make a cloned line fit its time slot without changing pitch.
+
+    Chatterbox pads lines with silence and pauses between clauses, and Turkish/German renderings
+    often run 30-70 % longer than the English original. First cut the padding and shorten inner
+    pauses to 0.12 s (costs nothing in naturalness), then speed up with ffmpeg atempo if still long.
+    Returns 16-bit PCM WAV."""
+    import subprocess
+
+    trim = ("silenceremove=start_periods=1:start_threshold=-42dB:"
+            "stop_periods=-1:stop_duration=0.25:stop_threshold=-42dB:stop_silence=0.12")
+
+    def run(filters: str) -> bytes:
+        p = subprocess.run(["ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0", "-af", filters,
+                            "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1"],
+                           input=audio, capture_output=True, check=True)
+        return p.stdout
+
+    out = run(trim)
+    dur = _wav_seconds(out)  # piped WAV headers carry no length, so count PCM bytes
+    if slot > 0.3 and dur > slot * 1.02:
+        tempo = min(CLONE_MAX_TEMPO, dur / slot)
+        out = run(f"{trim},atempo={tempo:.3f}")
+    return out
+
+
 @app.get("/voice/status", dependencies=[Depends(require_ext_header)])
 async def voice_status():
     up = await asyncio.to_thread(_voice_server_up)
     return {"clone": up}
 
 
+CONDENSED: OrderedDict[str, str] = OrderedDict()
+CLIENT_MAX_FIT = 1.2  # extra speed-up the client may apply on top (content.js dubTick)
+
+
+async def _condensed(job: Job | None, text: str, ratio: float, model: str) -> str | None:
+    """Ask the translation model for a shorter line when even sped-up speech overruns its slot."""
+    if not model or job is None:
+        return None
+    k = f"{job.body.target}|{model}|{text}"
+    if k not in CONDENSED:
+        src = next((x["src"] for x in job.sentences or [] if x.get("tr") == text), "")
+        translator.TARGET.set(job.body.target)
+        try:
+            CONDENSED[k] = await translator.condense_for_dub(model, src, text, ratio)
+        except Exception as e:  # noqa: BLE001 - keep the long line rather than fail the dub
+            job.errors.append(f"Dublaj kısaltma: {e}")
+            return None
+        if len(CONDENSED) > 2000:
+            CONDENSED.popitem(last=False)
+    return CONDENSED[k] if CONDENSED[k] != text else None
+
+
+def _wav_seconds(audio: bytes) -> float:
+    return (len(audio) - audio.find(b"data") - 8) / (24000 * 2)
+
+
 @app.get("/dub", dependencies=[Depends(require_ext_header)])
 async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0,
-              engine: str = "edge", key: str = ""):
+              engine: str = "edge", key: str = "", model: str = ""):
+    """TTS for one subtitle, made to fit its time slot.
+
+    1. Edge: re-synthesised faster inside the TTS engine (natural, no artefacts).
+       Clone: padding and long pauses trimmed, then sped up with atempo (pitch kept).
+    2. If it still overruns by more than the client can absorb, the translation model writes a
+       shorter line and that is spoken instead."""
+    job = JOBS.get(key) if key else None
     if engine == "clone":
-        job = JOBS.get(key)
         if job is None:
             raise HTTPException(404, "job not found")
         try:
-            return Response(await _clone_synth(job, text), media_type="audio/wav")
+            audio = await _fit_clone_line(job, text, slot)
+            over = _wav_seconds(audio) / slot if slot > 0.3 else 1
+            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+                audio = await _fit_clone_line(job, short, slot)
+            return Response(audio, media_type="audio/wav")
         except Exception as e:  # noqa: BLE001 - fall back to the neural Edge voice
             job.errors.append(f"Ses klonlama: {e}")
-    """TTS for one subtitle, re-synthesised faster when it would overrun its time slot.
+    audio = await _fit_edge_line(text, voice, rate, slot)
+    over = len(audio) / EDGE_BYTES_PER_SEC / slot if slot > 0.3 else 1
+    if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+        audio = await _fit_edge_line(short, voice, rate, slot)
+    return Response(audio, media_type="audio/mpeg")
 
-    Speeding up inside the TTS engine keeps the voice natural (no pitch or artefacts), unlike
-    stretching the finished audio. The client absorbs any small remainder with playbackRate."""
+
+async def _fit_clone_line(job: Job, text: str, slot: float) -> bytes:
+    audio = await _clone_synth(job, text)
+    try:
+        return await asyncio.to_thread(_fit_clone, audio, slot)
+    except Exception as e:  # noqa: BLE001 - unfitted audio still plays, the client speeds it up
+        job.errors.append(f"Ses sığdırma: {e}")
+        return audio
+
+
+async def _fit_edge_line(text: str, voice: str, rate: int, slot: float) -> bytes:
     audio = await _synth(text, voice, rate)
     dur = len(audio) / EDGE_BYTES_PER_SEC
     if slot > 0.3 and dur > slot * 1.03:
@@ -612,7 +690,7 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
         fitted = min(60, max(rate, int(need * 100 - 100) + 3))
         if fitted > rate:
             audio = await _synth(text, voice, fitted)
-    return Response(audio, media_type="audio/mpeg")
+    return audio
 
 
 @app.get("/tts", dependencies=[Depends(require_ext_header)])

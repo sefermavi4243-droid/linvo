@@ -406,6 +406,18 @@ Explain the word/term "{term}" as used in this sentence, in Turkish, for an engi
     return text.strip()
 
 
+async def condense_for_dub(model: str, source: str, translation: str, ratio: float) -> str:
+    """A shorter Turkish line for dubbing, when the spoken translation overruns its time slot."""
+    keep = max(35, min(85, int(100 / ratio)))
+    user = f"""Original: "{source}"
+Turkish dubbing line: "{translation}"
+
+The Turkish line is too long to speak in the time the original takes. Rewrite it in natural spoken Turkish using about {keep}% of its length. Keep the meaning, numbers and technical terms; drop filler and repetition. Reply with the new line only, no quotes."""
+    text = await _chat(model, "low", user, max_tokens=1000, num_ctx=2048,
+                       system="You write tight, natural Turkish dubbing lines.")
+    return text.strip().strip('"').strip() or translation
+
+
 # ---------------------------------------------------------------- local pipeline
 # Small local models are unreliable at regrouping caption fragments by id, so for them sentence
 # segmentation is done here in code and the model only translates a numbered list one-to-one.
