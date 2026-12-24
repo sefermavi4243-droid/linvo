@@ -123,11 +123,26 @@
         <select id="voiceEngine">
           <option value="edge" data-i18n="engineEdge"></option>
           <option value="clone" data-i18n="engineClone"></option>
+          <option value="elevenlabs" data-i18n="engineEleven"></option>
         </select>
         <small id="engineHint"></small>
       </div>
+      <div id="elevenBox" hidden>
+        <div id="elevenKeyRow">
+          <div class="keyrow"><input id="elevenKey" type="password" placeholder="ElevenLabs API key" autocomplete="off"><button id="saveEleven" data-i18n="save">Kaydet</button></div>
+          <div class="field"><small data-i18n="elevenKeyHint"></small></div>
+        </div>
+        <div class="two">
+          <div><span data-i18n="voice">Ses</span><select id="elevenVoice"></select></div>
+          <div><span data-i18n="elevenModel">Kalite</span>
+            <select id="elevenModel">
+              <option value="eleven_multilingual_v2" data-i18n="elevenBest"></option>
+              <option value="eleven_flash_v2_5" data-i18n="elevenFast"></option>
+            </select></div>
+        </div>
+      </div>
       <div class="two">
-        <div><span data-i18n="voice">Ses</span><select id="voice"></select></div>
+        <div id="edgeVoiceBox"><span data-i18n="voice">Ses</span><select id="voice"></select></div>
         <div><span data-i18n="speed">Temel hız</span>
           <select id="ttsRate">
             <option value="0" data-i18n="normal">Normal</option><option value="10">+10%</option><option value="20">+20%</option><option value="35">+35%</option>

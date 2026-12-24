@@ -7,6 +7,8 @@ const FIELDS = {
   glossary: "",
   voiceEngine: "edge",
   voice: "tr-TR-AhmetNeural",
+  elevenVoice: "",
+  elevenModel: "eleven_multilingual_v2",
   ttsRate: 10,
   autoStart: true,
   hideYt: true,
@@ -43,7 +45,39 @@ function renderServer(ok, err) {
   else if (!local && !keyInfo.has_key) setNote(t("needKeyNote"));
   else setNote("");
   $("claudeBox").open = !local && !keyInfo.has_key;
-  $("engineHint").textContent = $("voiceEngine").value === "clone" && !cloneUp ? t("cloneMissing") : "";
+  const engine = $("voiceEngine").value;
+  $("engineHint").textContent = engine === "clone" && !cloneUp ? t("cloneMissing") : engine === "elevenlabs" ? t("elevenHint") : "";
+  renderEleven();
+}
+
+// ElevenLabs: key field until a key is saved, then the account's voices and the quality choice.
+let elevenLoaded = false;
+async function renderEleven() {
+  const on = $("voiceEngine").value === "elevenlabs";
+  $("elevenBox").hidden = !on;
+  $("edgeVoiceBox").style.visibility = on ? "hidden" : "";
+  if (!on) return;
+  $("elevenKeyRow").hidden = !!keyInfo.has_eleven;
+  $("elevenVoice").disabled = !keyInfo.has_eleven;
+  if (!keyInfo.has_eleven || elevenLoaded) return;
+  elevenLoaded = true;
+  const sel = $("elevenVoice");
+  try {
+    const list = await api("/voices/elevenlabs");
+    const { elevenVoice } = await chrome.storage.sync.get({ elevenVoice: "" });
+    sel.textContent = "";
+    for (const v of list) {
+      const o = document.createElement("option");
+      o.value = v.id;
+      o.textContent = v.label + (v.gender ? ` · ${v.gender === "Male" ? "♂" : v.gender === "Female" ? "♀" : v.gender}` : "");
+      sel.append(o);
+    }
+    const pick = list.some((v) => v.id === elevenVoice) ? elevenVoice : (list[0] || {}).id;
+    if (pick) { sel.value = pick; if (pick !== elevenVoice) chrome.storage.sync.set({ elevenVoice: pick }); }
+  } catch (e) {
+    elevenLoaded = false;
+    $("engineHint").textContent = e.message;
+  }
 }
 
 async function loadLanguages(selected) {
@@ -126,7 +160,7 @@ chrome.storage.sync.get(FIELDS, (s) => {
   for (const [k, def] of Object.entries(FIELDS)) {
     const input = $(k);
     if (typeof def === "boolean") input.checked = s[k];
-    else if (!["model", "target", "voice"].includes(k)) input.value = String(s[k]);
+    else if (!["model", "target", "voice", "elevenVoice"].includes(k)) input.value = String(s[k]);
     let timer;
     input.addEventListener(input.tagName === "TEXTAREA" ? "input" : "change", () => {
       const value = typeof def === "boolean" ? input.checked : typeof def === "number" ? Number(input.value) : input.value;
@@ -141,6 +175,21 @@ chrome.storage.sync.get(FIELDS, (s) => {
   loadLanguages(s.target);
   loadVoices(s.target, s.voice);
   loadModels(s.model);
+});
+
+$("saveEleven").addEventListener("click", async () => {
+  const key = $("elevenKey").value.trim();
+  if (!key) return;
+  $("saveEleven").disabled = true;
+  try {
+    await api("/config", { method: "POST", body: { eleven_key: key } });
+    $("elevenKey").value = "";
+    keyInfo = await api("/config");
+    renderServer(true);
+  } catch (e) {
+    $("engineHint").textContent = e.message;
+  }
+  $("saveEleven").disabled = false;
 });
 
 $("saveKey").addEventListener("click", async () => {
