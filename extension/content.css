@@ -171,7 +171,7 @@
 .ytt-live.idle { opacity: 0; pointer-events: none; }
 .ytt-live-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 16px; }
 .ytt-live-badge { font: 500 11px Roboto, "Segoe UI", sans-serif; letter-spacing: .8px; color: #fff;
-  background: #f00; border-radius: 4px; padding: 1px 6px; }
+  background: #cc0000; border-radius: 4px; padding: 1px 6px; }
 .ytt-live-stop { background: none; border: 0; color: #aaa; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .ytt-live-stop:hover { color: #fff; }
 .ytt-live-src { color: #ccc; font-size: 14px; }
