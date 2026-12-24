@@ -9,6 +9,8 @@ import hashlib
 import json
 import os
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import OrderedDict
 from pathlib import Path
@@ -647,7 +649,7 @@ def _wav_seconds(audio: bytes) -> float:
 
 @app.get("/dub", dependencies=[Depends(require_ext_header)])
 async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0,
-              engine: str = "edge", key: str = "", model: str = ""):
+              engine: str = "edge", key: str = "", model: str = "", xmodel: str = "", edge_voice: str = ""):
     """TTS for one subtitle, made to fit its time slot.
 
     1. Edge: re-synthesised faster inside the TTS engine (natural, no artefacts).
@@ -655,6 +657,19 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
     2. If it still overruns by more than the client can absorb, the translation model writes a
        shorter line and that is spoken instead."""
     job = JOBS.get(key) if key else None
+    if engine == "elevenlabs":
+        lang = job.body.target if job else "tr"
+        xm = xmodel if xmodel in ELEVEN_MODELS else "eleven_multilingual_v2"
+        try:
+            audio = await _fit_eleven_line(text, voice, xm, rate, slot, lang)
+            over = len(audio) / ELEVEN_BYTES_PER_SEC / slot if slot > 0.3 else 1
+            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+                audio = await _fit_eleven_line(short, voice, xm, rate, slot, lang)
+            return Response(audio, media_type="audio/mpeg")
+        except HTTPException as e:  # bad key / quota: keep dubbing with the free Edge voice
+            if job:
+                job.errors.append(str(e.detail))
+            voice = edge_voice or "tr-TR-AhmetNeural"
     if engine == "clone":
         if job is None:
             raise HTTPException(404, "job not found")
@@ -693,6 +708,90 @@ async def _fit_edge_line(text: str, voice: str, rate: int, slot: float) -> bytes
     return audio
 
 
+# ---------------------------------------------------------------- ElevenLabs (optional, paid)
+
+ELEVEN_API = "https://api.elevenlabs.io"
+ELEVEN_BYTES_PER_SEC = 128000 / 8  # mp3_44100_128 is constant bitrate
+ELEVEN_MODELS = {"eleven_multilingual_v2", "eleven_flash_v2_5"}  # both honour voice_settings.speed
+ELEVEN_VOICES: list[dict] = []
+
+
+def _eleven_error(code: int, body: str) -> HTTPException:
+    if code == 401:
+        return HTTPException(502, "ElevenLabs anahtarı geçersiz")
+    if code in (402, 429) or "quota" in body.lower():
+        return HTTPException(502, "ElevenLabs kotası doldu ya da hız sınırı aşıldı")
+    return HTTPException(502, f"ElevenLabs hatası {code}: {body[:200]}")
+
+
+def _eleven_get(path: str, key: str | None = None) -> dict:
+    key = key or os.environ.get("ELEVENLABS_API_KEY", "")
+    req = urllib.request.Request(ELEVEN_API + path, headers={"xi-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise _eleven_error(e.code, e.read().decode("utf-8", "replace")) from e
+    except urllib.error.URLError as e:
+        raise HTTPException(502, f"ElevenLabs'a bağlanılamadı: {e.reason}") from e
+
+
+def _eleven_post_audio(voice: str, text: str, model: str, speed: float, lang: str) -> bytes:
+    body = {"text": text, "model_id": model,
+            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0,
+                               "use_speaker_boost": True, "speed": round(speed, 2)}}
+    if model == "eleven_flash_v2_5":
+        body["language_code"] = lang.split("-")[0]  # Flash v2.5 accepts an explicit language
+    req = urllib.request.Request(
+        f"{ELEVEN_API}/v1/text-to-speech/{urllib.parse.quote(voice)}?output_format=mp3_44100_128",
+        data=json.dumps(body).encode(), method="POST",
+        headers={"xi-api-key": os.environ.get("ELEVENLABS_API_KEY", ""), "Content-Type": "application/json",
+                 "Accept": "audio/mpeg"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        raise _eleven_error(e.code, e.read().decode("utf-8", "replace")) from e
+    except urllib.error.URLError as e:
+        raise HTTPException(502, f"ElevenLabs'a bağlanılamadı: {e.reason}") from e
+
+
+async def _eleven_synth(text: str, voice: str, model: str, speed: float, lang: str) -> bytes:
+    """Disk-cached: the same line is never paid for twice."""
+    f = TTS_DIR / ("eleven-" + hashlib.sha1(f"{voice}|{model}|{speed:.2f}|{lang}|{text}".encode()).hexdigest() + ".mp3")
+    if f.exists():
+        return f.read_bytes()
+    audio = await asyncio.to_thread(_eleven_post_audio, voice, text, model, speed, lang)
+    f.write_bytes(audio)
+    return audio
+
+
+async def _fit_eleven_line(text: str, voice: str, model: str, rate: int, slot: float, lang: str) -> bytes:
+    """ElevenLabs speaks 0.7x-1.2x; one faster re-take when the line would overrun its slot."""
+    speed = max(0.7, min(1.2, 1 + rate / 100))
+    audio = await _eleven_synth(text, voice, model, speed, lang)
+    dur = len(audio) / ELEVEN_BYTES_PER_SEC
+    if slot > 0.3 and dur > slot * 1.03 and speed < 1.2:
+        audio = await _eleven_synth(text, voice, model, min(1.2, speed * dur / slot + 0.02), lang)
+    return audio
+
+
+@app.get("/voices/elevenlabs", dependencies=[Depends(require_ext_header)])
+async def eleven_voices():
+    """Voices in the user's ElevenLabs account (premade plus their own library voices)."""
+    if not os.environ.get("ELEVENLABS_API_KEY"):
+        raise HTTPException(400, "ElevenLabs anahtarı yok")
+    if not ELEVEN_VOICES:
+        data = await asyncio.to_thread(_eleven_get, "/v1/voices")
+        for v in data.get("voices", []):
+            labels = v.get("labels") or {}
+            ELEVEN_VOICES.append({"id": v["voice_id"], "label": v.get("name", v["voice_id"]),
+                                  "gender": (labels.get("gender") or "").capitalize(),
+                                  "accent": labels.get("accent") or "", "category": v.get("category", "")})
+        ELEVEN_VOICES.sort(key=lambda x: (x["category"] == "premade", x["label"]))
+    return ELEVEN_VOICES
+
+
 @app.get("/tts", dependencies=[Depends(require_ext_header)])
 async def tts(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0):
     return Response(await _synth(text, voice, rate), media_type="audio/mpeg")
@@ -701,23 +800,41 @@ async def tts(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0):
 # ---------------------------------------------------------------- config
 
 class ConfigBody(BaseModel):
-    api_key: str
+    api_key: str = ""
+    eleven_key: str = ""
+
+
+def _hint(key: str) -> str:
+    return f"…{key[-4:]}" if key else ""
 
 
 @app.get("/config", dependencies=[Depends(require_ext_header)])
 async def get_config():
     key = os.environ.get("ANTHROPIC_API_KEY", "")
-    return {"has_key": bool(key), "key_hint": f"…{key[-4:]}" if key else "", "default_model": translator.DEFAULT_MODEL}
+    ek = os.environ.get("ELEVENLABS_API_KEY", "")
+    return {"has_key": bool(key), "key_hint": _hint(key), "default_model": translator.DEFAULT_MODEL,
+            "has_eleven": bool(ek), "eleven_hint": _hint(ek)}
 
 
 @app.post("/config", dependencies=[Depends(require_ext_header)])
 async def set_config(body: ConfigBody):
-    key = body.api_key.strip()
-    if not key.startswith("sk-ant-"):
-        raise HTTPException(400, "Anahtar 'sk-ant-' ile başlamalı")
+    """Keys are written only to backend/.env on this computer."""
     ENV_FILE.touch(exist_ok=True)
-    set_key(str(ENV_FILE), "ANTHROPIC_API_KEY", key)
-    os.environ["ANTHROPIC_API_KEY"] = key
+    if body.api_key.strip():
+        key = body.api_key.strip()
+        if not key.startswith("sk-ant-"):
+            raise HTTPException(400, "Anahtar 'sk-ant-' ile başlamalı")
+        set_key(str(ENV_FILE), "ANTHROPIC_API_KEY", key)
+        os.environ["ANTHROPIC_API_KEY"] = key
+    if body.eleven_key.strip():
+        key = body.eleven_key.strip()
+        try:
+            await asyncio.to_thread(_eleven_get, "/v1/voices", key)
+        except HTTPException as e:
+            raise HTTPException(400, f"ElevenLabs anahtarı doğrulanamadı: {e.detail}") from e
+        set_key(str(ENV_FILE), "ELEVENLABS_API_KEY", key)
+        os.environ["ELEVENLABS_API_KEY"] = key
+        ELEVEN_VOICES.clear()
     return {"ok": True}
 
 
