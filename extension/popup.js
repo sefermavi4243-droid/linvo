@@ -155,3 +155,14 @@ $("saveKey").addEventListener("click", async () => {
     renderServer(false, e.message);
   }
 });
+
+// Vocabulary card: word count, cards due, and a button that opens the review page.
+async function renderVocab() {
+  const list = await globalThis.YTT_VOCAB.load();
+  const due = globalThis.YTT_VOCAB.dueList(list).length;
+  $("vocabStats").textContent = t("vocabStats", list.length, due);
+  $("vocabHint").style.display = list.length ? "none" : "";
+  $("openReview").disabled = !list.length;
+}
+$("openReview").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("review.html") }));
+renderVocab();

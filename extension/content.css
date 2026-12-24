@@ -153,3 +153,9 @@
   padding: 4px 10px; font: inherit; cursor: pointer; outline: none;
 }
 .ytt-select option { background: #212121; color: #fff; }
+
+/* ---------------------------------------------------------------- vocabulary */
+.ytt-pop .ytt-save { margin-top: 10px; padding: 6px 14px; border-radius: 16px; background: #f1f1f1; color: #0f0f0f;
+  font: 500 13px Roboto, "Segoe UI", sans-serif; cursor: pointer; }
+.ytt-pop .ytt-save:hover { background: #d9d9d9; }
+.ytt-pop .ytt-save.done { background: rgba(255,255,255,.1); color: #aaa; cursor: default; }

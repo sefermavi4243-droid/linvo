@@ -10,7 +10,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["i18n.js", "content.js"],
+      "js": ["i18n.js", "vocab.js", "content.js"],
       "css": ["content.css"],
       "all_frames": true,
       "run_at": "document_idle"

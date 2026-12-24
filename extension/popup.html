@@ -70,6 +70,7 @@
   button { background: var(--text); color: var(--bg); border: 0; border-radius: 18px; padding: 0 16px;
     font: 500 13px Roboto, "Segoe UI", sans-serif; cursor: pointer; height: 35px; flex: none; }
   button:hover { background: #d9d9d9; }
+  button:disabled { background: var(--field); color: var(--muted); cursor: default; }
 
   footer { padding: 2px 16px 14px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
   kbd { font: 12px Roboto, sans-serif; background: var(--field); border-radius: 4px; padding: 1px 5px; color: var(--text); }
@@ -152,6 +153,14 @@
     </section>
 
     <section>
+      <h2 data-i18n="sectionVocab">Kelime defteri</h2>
+      <div class="row">
+        <div><div id="vocabStats"></div><small id="vocabHint" data-i18n="vocabEmpty"></small></div>
+        <button id="openReview" data-i18n="review">Tekrar et</button>
+      </div>
+    </section>
+
+    <section>
       <details id="claudeBox">
         <summary data-i18n="claudeKey">Claude API anahtarı</summary>
         <div class="keyrow"><input id="key" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="saveKey" data-i18n="save">Kaydet</button></div>
@@ -172,6 +181,7 @@
     <span data-i18n="clickWord">Kelimeye tıkla: açıklama</span>
   </footer>
   <script src="i18n.js"></script>
+  <script src="vocab.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

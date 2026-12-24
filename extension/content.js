@@ -577,9 +577,11 @@
     pop.innerHTML = "";
     pop.append(el("div", "ytt-muted", t("explaining", term)));
     pop.classList.add("open");
+    const sentence = st.sentences[st.current] || null;
     try {
       const res = await api("/explain", { method: "POST", body: { term, context, title: st.title, model: S.model, target: S.target } });
       pop.innerHTML = mdToHtml(res.text);
+      pop.append(vocabButton(term, res.text, sentence, context));
     } catch (e) {
       pop.textContent = e.message;
     }
@@ -587,6 +589,26 @@
     close.setAttribute("aria-label", t("close"));
     close.addEventListener("click", () => { pop.classList.remove("open"); st.video.play(); });
     pop.prepend(close);
+  }
+
+  // "Save to vocabulary" under a word explanation: keeps the word with its sentence, translation
+  // and the moment in the video, for spaced-repetition review (vocab.js, review.html).
+  function vocabButton(term, explanation, sentence, context) {
+    const V = globalThis.YTT_VOCAB;
+    const b = el("button", "ytt-save", t("saveWord"));
+    const done = () => { b.textContent = t("savedWord"); b.classList.add("done"); b.disabled = true; };
+    V.has(term, S.target).then((yes) => yes && done());
+    b.addEventListener("click", async () => {
+      const { meaning, note } = V.parseExplanation(explanation);
+      await V.add({
+        term, meaning, note, target: S.target,
+        src: sentence ? sentence.src : context, tr: sentence ? sentence.tr.replace(/^⚠\s*/, "") : "",
+        t: sentence ? sentence.start : (st.video ? st.video.currentTime : 0),
+        url: location.href, title: st.title || document.title,
+      });
+      done();
+    });
+    return b;
   }
 
   // ------------------------------------------------------------ dubbing (time-locked to the video)
