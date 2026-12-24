@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxlate · Voice</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+  :root {
+    --bg: #0f0f0f; --card: #1c1c1c; --field: #272727; --line: rgba(255,255,255,.08);
+    --text: #f1f1f1; --muted: #aaa; --rec: #ff4e45; --ok: #2ba640; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--text); font: 15px/1.5 Roboto, "Segoe UI", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  header img { width: 32px; height: 32px; border-radius: 8px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 500; }
+  .lead { color: var(--muted); margin: 0 0 22px; }
+  section { background: var(--card); border-radius: 16px; padding: 20px 22px; margin-bottom: 14px; }
+  h2 { margin: 0 0 12px; font-size: 12px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .script { font-size: 18px; line-height: 1.6; padding: 14px 16px; background: var(--field); border-radius: 12px; }
+  .controls { display: flex; align-items: center; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+  button { background: var(--text); color: var(--bg); border: 0; border-radius: 20px; padding: 0 18px; height: 38px;
+    font: 500 14px Roboto, "Segoe UI", sans-serif; cursor: pointer; }
+  button:hover { background: #d9d9d9; }
+  button:disabled { background: var(--field); color: var(--muted); cursor: default; }
+  button.rec { background: var(--rec); color: #fff; }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .meter { flex: 1; min-width: 120px; height: 6px; border-radius: 3px; background: var(--field); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s; }
+  label.file { display: inline-flex; align-items: center; height: 38px; padding: 0 18px; border-radius: 20px;
+    background: var(--field); cursor: pointer; font-weight: 500; font-size: 14px; }
+  label.file:hover { background: #333; }
+  label.file input { display: none; }
+  audio { width: 100%; margin-top: 4px; }
+  .status { margin-top: 12px; min-height: 22px; color: var(--muted); }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="icons/icon48.png" alt=""><h1 data-i18n="voiceTitle">Your dubbing voice</h1></header>
+  <p class="lead" data-i18n="voiceLead"></p>
+
+  <section>
+    <h2 data-i18n="voiceRecord">Record</h2>
+    <div class="script" id="script"></div>
+    <div class="controls">
+      <button id="rec" data-i18n="voiceStart">Start recording</button>
+      <div class="meter"><i id="level"></i></div>
+      <span class="time" id="time">0:00 / 0:12</span>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-i18n="voiceUpload">Or choose a file</h2>
+    <label class="file"><input id="file" type="file" accept="audio/*,video/*"><span data-i18n="voiceChoose">Choose audio file</span></label>
+    <div><small data-i18n="voiceFileHint"></small></div>
+  </section>
+
+  <section>
+    <h2 data-i18n="voiceCurrent">Current voice</h2>
+    <div id="none" class="status" data-i18n="voiceNone"></div>
+    <audio id="current" controls hidden></audio>
+    <div class="status" id="status" role="status"></div>
+  </section>
+</div>
+<script src="i18n.js"></script>
+<script src="voice.js"></script>
+</body>
+</html>

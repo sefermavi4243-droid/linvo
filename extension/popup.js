@@ -9,6 +9,7 @@ const FIELDS = {
   voice: "tr-TR-AhmetNeural",
   elevenVoice: "",
   elevenModel: "eleven_multilingual_v2",
+  cloneRef: "speaker",
   ttsRate: 10,
   autoStart: true,
   hideYt: true,
@@ -53,6 +54,7 @@ function renderServer(ok, err) {
 // ElevenLabs: key field until a key is saved, then the account's voices and the quality choice.
 let elevenLoaded = false;
 async function renderEleven() {
+  $("cloneBox").hidden = $("voiceEngine").value !== "clone";
   const on = $("voiceEngine").value === "elevenlabs";
   $("elevenBox").hidden = !on;
   $("edgeVoiceBox").style.visibility = on ? "hidden" : "";
@@ -61,6 +63,10 @@ async function renderEleven() {
   $("elevenVoice").disabled = !keyInfo.has_eleven;
   if (!keyInfo.has_eleven || elevenLoaded) return;
   elevenLoaded = true;
+  api("/eleven/usage").then((u) => {
+    const n = (x) => x.toLocaleString(I.lang === "tr" ? "tr-TR" : "en-US");
+    $("elevenCredits").textContent = t("elevenCredits", n(u.left), n(u.limit));
+  }).catch(() => {});
   const sel = $("elevenVoice");
   try {
     const list = await api("/voices/elevenlabs");
@@ -246,3 +252,5 @@ async function renderLive() {
   };
 }
 renderLive();
+
+$("openVoice").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("voice.html") }));

@@ -70,6 +70,7 @@
   button { background: var(--text); color: var(--bg); border: 0; border-radius: 18px; padding: 0 16px;
     font: 500 13px Roboto, "Segoe UI", sans-serif; cursor: pointer; height: 35px; flex: none; }
   button:hover { background: #d9d9d9; }
+  button.wide { width: 100%; height: 35px; }
   button:disabled { background: var(--field); color: var(--muted); cursor: default; }
 
   footer { padding: 2px 16px 14px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
@@ -127,6 +128,16 @@
         </select>
         <small id="engineHint"></small>
       </div>
+      <div id="cloneBox" hidden>
+        <div class="two">
+          <div><span data-i18n="cloneRef">Ses kaynağı</span>
+            <select id="cloneRef">
+              <option value="speaker" data-i18n="cloneSpeaker"></option>
+              <option value="custom" data-i18n="cloneCustom"></option>
+            </select></div>
+          <div><span>&nbsp;</span><button id="openVoice" class="wide" data-i18n="voiceSetup">Sesi ayarla</button></div>
+        </div>
+      </div>
       <div id="elevenBox" hidden>
         <div id="elevenKeyRow">
           <div class="keyrow"><input id="elevenKey" type="password" placeholder="ElevenLabs API key" autocomplete="off"><button id="saveEleven" data-i18n="save">Kaydet</button></div>
@@ -140,6 +151,7 @@
               <option value="eleven_flash_v2_5" data-i18n="elevenFast"></option>
             </select></div>
         </div>
+        <div class="field"><small id="elevenCredits"></small></div>
       </div>
       <div class="two">
         <div id="edgeVoiceBox"><span data-i18n="voice">Ses</span><select id="voice"></select></div>

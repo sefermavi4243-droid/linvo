@@ -19,6 +19,7 @@
     voice: "tr-TR-AhmetNeural",
     elevenVoice: "",
     elevenModel: "eleven_multilingual_v2",
+    cloneRef: "speaker", // speaker | custom (the user's own voice, voice.html)
     ttsRate: 10,
     subMode: "bi", // off | tr | bi  ("tr" = translated only, kept for stored settings)
     dub: false,
@@ -642,13 +643,14 @@
     // ElevenLabs gets the Edge voice too, as a fallback when the key or quota fails.
     const voice = eleven ? S.elevenVoice : dub.voice;
     const engine = eleven ? "elevenlabs" : clone ? "clone" : "edge";
-    const k = `${engine}|${voice}|${eleven ? S.elevenModel : ""}|${S.ttsRate}|${slot.toFixed(1)}|${text}`;
+    const k = `${engine}|${voice}|${eleven ? S.elevenModel : clone ? S.cloneRef : ""}|${S.ttsRate}|${slot.toFixed(1)}|${text}`;
     let c = dub.cache.get(k);
     if (!c) {
       c = { ready: false, url: null, dur: 0, clone };
       const q = `/dub?text=${encodeURIComponent(text)}&voice=${encodeURIComponent(voice)}&rate=${S.ttsRate}&slot=${slot.toFixed(2)}` +
         `&key=${encodeURIComponent(st.key)}&model=${encodeURIComponent(S.model)}&engine=${engine}` +
-        (eleven ? `&xmodel=${encodeURIComponent(S.elevenModel)}&edge_voice=${encodeURIComponent(dub.voice)}` : "");
+        (eleven ? `&xmodel=${encodeURIComponent(S.elevenModel)}&edge_voice=${encodeURIComponent(dub.voice)}` : "") +
+        (clone ? `&ref=${S.cloneRef}` : "");
       c.promise = api(q, { binary: true })
         .then((r) => {
           const bytes = Uint8Array.from(atob(r.b64), (ch) => ch.charCodeAt(0));
@@ -915,7 +917,7 @@
     const before = { ...S };
     for (const [k, { newValue }] of Object.entries(changes)) if (k in DEFAULTS) S[k] = newValue ?? DEFAULTS[k];
     if (before.uiLang !== S.uiLang) globalThis.YTT_I18N.setLang(S.uiLang);
-    if (["voice", "target", "voiceEngine", "elevenVoice", "elevenModel"].some((k) => before[k] !== S[k])) { dub.voice = null; stopDub(); }
+    if (["voice", "target", "voiceEngine", "elevenVoice", "elevenModel", "cloneRef"].some((k) => before[k] !== S[k])) { dub.voice = null; stopDub(); }
     if (live.on && before.target !== S.target) chrome.runtime.sendMessage({ type: "live-lang", lang: S.target });
     if (!st.ui) return;
     applyStyle();
