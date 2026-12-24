@@ -619,7 +619,7 @@
     if (!c) {
       c = { ready: false, url: null, dur: 0, clone };
       const q = `/dub?text=${encodeURIComponent(text)}&voice=${dub.voice}&rate=${S.ttsRate}&slot=${slot.toFixed(2)}` +
-        (clone ? `&engine=clone&key=${encodeURIComponent(st.key)}` : "");
+        `&key=${encodeURIComponent(st.key)}&model=${encodeURIComponent(S.model)}` + (clone ? "&engine=clone" : "");
       c.promise = api(q, { binary: true })
         .then((r) => {
           const bytes = Uint8Array.from(atob(r.b64), (ch) => ch.charCodeAt(0));
@@ -682,8 +682,9 @@
     const c = clipFor(i);
     if (!c || !c.ready) return; // not fetched yet: it joins at the correct offset once ready
     const slot = slotOf(i);
-    // Edge audio is already re-synthesised to fit; cloned audio is fitted here (browser keeps pitch).
-    const fit = Math.min(c.clone ? 1.5 : 1.25, Math.max(1, c.dur / slot));
+    // The server already fitted the line (faster TTS / trimmed + atempo / shortened text); the
+    // browser absorbs what is left, pitch preserved.
+    const fit = Math.min(c.clone ? 1.2 : 1.25, Math.max(1, c.dur / slot));
     const offset = (time - s.start) * fit;
     if (offset > c.dur - 0.4) return; // too late for this line, wait for the next one
     const a = new Audio(c.url);
