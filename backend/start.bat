@@ -7,5 +7,7 @@ set OLLAMA_FLASH_ATTENTION=1
 set OLLAMA_KV_CACHE_TYPE=q8_0
 set OLLAMA_NUM_PARALLEL=1
 powershell -NoProfile -Command "try { Invoke-RestMethod http://127.0.0.1:11434/api/tags -TimeoutSec 2 | Out-Null } catch { $o = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'; if (Test-Path $o) { Start-Process $o -ArgumentList serve -WindowStyle Hidden } }"
-echo YT Tercuman backend: http://127.0.0.1:8765  (kapatmak icin bu pencereyi kapat)
+rem Optional voice-cloning server (installed by setup-voice.bat) on 127.0.0.1:8766.
+if exist .venv-voice\Scripts\python.exe start "Tercuman ses" /min .venv-voice\Scripts\python.exe voice_server.py
+echo Tercuman backend: http://127.0.0.1:8765  (kapatmak icin bu pencereyi kapat)
 .venv\Scripts\python.exe app.py
