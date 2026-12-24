@@ -38,3 +38,62 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     );
   return true;
 });
+
+// ------------------------------------------------------------ live captions for a tab's audio
+// The popup gets a tab-capture stream id (needs the user's click); the offscreen document turns it
+// into audio and streams it to the server; captions come back here and go to that tab's page.
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: "offscreen.html",
+    reasons: ["USER_MEDIA"],
+    justification: "Capture the current tab's audio for live captions.",
+  });
+}
+
+const toTab = (tabId, msg) => chrome.tabs.sendMessage(tabId, msg, { frameId: 0 }).catch(() => {});
+
+async function liveStop() {
+  const { liveTab } = await chrome.storage.session.get("liveTab");
+  await chrome.storage.session.remove("liveTab");
+  if (await chrome.offscreen.hasDocument()) {
+    await chrome.runtime.sendMessage({ target: "offscreen", type: "live-stop" }).catch(() => {});
+    await chrome.offscreen.closeDocument().catch(() => {});
+  }
+  if (liveTab != null) toTab(liveTab, { type: "live-off" });
+}
+
+async function liveStart({ streamId, tabId, lang }) {
+  await liveStop();
+  await ensureOffscreen();
+  const r = await chrome.runtime.sendMessage({ target: "offscreen", type: "live-start", streamId, tabId, lang });
+  if (!r || !r.ok) throw new Error((r && r.error) || "capture failed");
+  await chrome.storage.session.set({ liveTab: tabId });
+  toTab(tabId, { type: "live-on" });
+}
+
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.type === "live-start") {
+    liveStart(msg).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e.message }));
+    return true;
+  }
+  if (msg.type === "live-stop") {
+    liveStop().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === "live-lang") {
+    chrome.runtime.sendMessage({ target: "offscreen", type: "live-lang", lang: msg.lang }).catch(() => {});
+    return false;
+  }
+  if (msg.type === "live-text") {
+    toTab(msg.tabId, { type: "live", data: msg.data });
+    if (msg.data.type === "closed") liveStop();
+    return false;
+  }
+  return false;
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const { liveTab } = await chrome.storage.session.get("liveTab");
+  if (liveTab === tabId) liveStop();
+});
