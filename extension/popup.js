@@ -1,86 +1,145 @@
 const DEFAULT_MODEL = "ollama:qwen3:8b";
 const FIELDS = {
+  target: "tr",
   model: DEFAULT_MODEL,
   refine: false,
   termMode: "hybrid",
   glossary: "",
+  voiceEngine: "edge",
   voice: "tr-TR-AhmetNeural",
   ttsRate: 10,
   autoStart: true,
   hideYt: true,
+  uiLang: "auto",
 };
+const I = globalThis.YTT_I18N;
+const t = I.t;
 const $ = (id) => document.getElementById(id);
 const api = (path, opts = {}) =>
   new Promise((resolve, reject) =>
-    chrome.runtime.sendMessage({ type: "api", path, ...opts }, (r) => (r && r.ok ? resolve(r.data) : reject(new Error(r ? r.error : "yanıt yok"))))
+    chrome.runtime.sendMessage({ type: "api", path, ...opts }, (r) => (r && r.ok ? resolve(r.data) : reject(new Error(r ? r.error : t("noResponse")))))
   );
 
 let keyInfo = { has_key: false, key_hint: "" };
 let ollamaError = "";
+let serverOk = false;
+let cloneUp = false;
 
 // Header pill shows server state; the note under it explains how to fix a problem (text only, no HTML).
 function renderServer(ok, err) {
+  serverOk = ok;
   const pill = $("server"), note = $("note");
   const setNote = (msg) => { note.textContent = msg || ""; note.classList.toggle("show", !!msg); };
   if (!ok) {
     pill.className = "pill bad";
-    pill.textContent = "Sunucu kapalı";
-    setNote(/kapalı|fetch/i.test(err) ? "Çeviri sunucusu çalışmıyor. backend\\start.bat dosyasını çalıştır." : err);
+    pill.textContent = t("serverOff");
+    setNote(/kapalı|off|fetch/i.test(err || "") ? t("serverOffNote") : err);
     return;
   }
   const local = $("model").value.startsWith("ollama:");
   pill.className = "pill ok";
-  pill.textContent = "Hazır";
-  if (local && ollamaError) setNote("Ollama kapalı. Anında çeviri çalışır; yapay zeka iyileştirme ve özet için 'ollama serve' çalıştır.");
-  else if (!local && !keyInfo.has_key) setNote("Claude modeli için aşağıdan API anahtarı gir.");
+  pill.textContent = t("ready");
+  if (local && ollamaError && $("refine").checked) setNote(t("ollamaOffNote"));
+  else if (!local && !keyInfo.has_key) setNote(t("needKeyNote"));
   else setNote("");
   $("claudeBox").open = !local && !keyInfo.has_key;
+  $("engineHint").textContent = $("voiceEngine").value === "clone" && !cloneUp ? t("cloneMissing") : "";
 }
 
-$("ver").textContent = "v" + chrome.runtime.getManifest().version;
+async function loadLanguages(selected) {
+  const sel = $("target");
+  try {
+    const list = await api("/languages");
+    sel.textContent = "";
+    for (const l of list) {
+      const o = document.createElement("option");
+      o.value = l.code;
+      o.textContent = l.native === l.name ? l.native : `${l.native} · ${l.name}`;
+      sel.append(o);
+    }
+  } catch (_) { /* keep the static option */ }
+  sel.value = selected;
+}
+
+// Voices for the target language; keeps the stored one when it fits, else picks a native voice.
+async function loadVoices(target, selected) {
+  const sel = $("voice");
+  let list = [];
+  try { list = await api(`/voices?lang=${encodeURIComponent(target)}`); } catch (_) {}
+  sel.textContent = "";
+  const native = list.filter((v) => !v.multilingual), multi = list.filter((v) => v.multilingual);
+  const add = (group, items) => {
+    if (!items.length) return;
+    const g = document.createElement("optgroup");
+    g.label = group;
+    for (const v of items) {
+      const o = document.createElement("option");
+      o.value = v.id;
+      o.textContent = `${v.label.replace(/\s*\(.*\)$/, "")} · ${v.gender === "Male" ? "♂" : "♀"}`;
+      g.append(o);
+    }
+    sel.append(g);
+  };
+  add(target, native);
+  add(t("multilingual"), multi);
+  if (![...sel.options].some((o) => o.value === selected)) {
+    const pick = native.find((v) => v.gender === "Male") || native[0] || multi[0];
+    if (pick) { selected = pick.id; chrome.storage.sync.set({ voice: pick.id }); }
+  }
+  sel.value = selected;
+}
 
 async function loadModels(selected) {
   const group = $("localGroup");
   try {
-    const [cfg, models] = await Promise.all([api("/config"), api("/models")]);
+    const [cfg, models, voice] = await Promise.all([api("/config"), api("/models"), api("/voice/status").catch(() => ({ clone: false }))]);
     keyInfo = cfg;
     ollamaError = models.ollama_error;
+    cloneUp = voice.clone;
     group.textContent = "";
     for (const m of models.local) {
       const o = document.createElement("option");
       o.value = m.id;
       const name = m.id.replace("ollama:", "");
-      const note = m.id === DEFAULT_MODEL ? "önerilen" : m.size_gb > 7 ? "8 GB GPU'ya sığmaz, yavaş" : "denenmedi";
+      const note = m.id === DEFAULT_MODEL ? t("recommended") : m.size_gb > 7 ? t("tooBig") : t("untested");
       o.textContent = `${name} (${m.size_gb} GB, ${note})`;
       group.append(o);
     }
     if (![...$("model").options].some((o) => o.value === selected)) {
       const o = document.createElement("option");
       o.value = selected;
-      o.textContent = selected.replace("ollama:", "") + " (yüklü değil)";
+      o.textContent = `${selected.replace("ollama:", "")} (${t("notInstalled")})`;
       group.append(o);
     }
     $("model").value = selected;
     renderServer(true);
   } catch (e) {
+    $("model").value = selected;
     renderServer(false, e.message);
   }
 }
 
 chrome.storage.sync.get(FIELDS, (s) => {
+  I.setLang(s.uiLang);
+  I.apply();
+  $("ver").textContent = "v" + chrome.runtime.getManifest().version;
   for (const [k, def] of Object.entries(FIELDS)) {
     const input = $(k);
     if (typeof def === "boolean") input.checked = s[k];
-    else if (k !== "model") input.value = String(s[k]);
-    let t;
+    else if (!["model", "target", "voice"].includes(k)) input.value = String(s[k]);
+    let timer;
     input.addEventListener(input.tagName === "TEXTAREA" ? "input" : "change", () => {
       const value = typeof def === "boolean" ? input.checked : typeof def === "number" ? Number(input.value) : input.value;
-      clearTimeout(t);
+      clearTimeout(timer);
       // Debounce the glossary so the page does not restart translation on every keystroke.
-      t = setTimeout(() => chrome.storage.sync.set({ [k]: value }), input.tagName === "TEXTAREA" ? 1200 : 0);
-      if (k === "model") renderServer(true);
+      timer = setTimeout(() => chrome.storage.sync.set({ [k]: value }), input.tagName === "TEXTAREA" ? 1200 : 0);
+      if (k === "target") loadVoices(value, $("voice").value);
+      if (k === "uiLang") { I.setLang(value); I.apply(); renderServer(serverOk); }
+      if (["model", "refine", "voiceEngine"].includes(k)) renderServer(serverOk);
     });
   }
+  loadLanguages(s.target);
+  loadVoices(s.target, s.voice);
   loadModels(s.model);
 });
 

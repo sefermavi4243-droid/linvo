@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>YT Tercüman</title>
+<title>Tercüman</title>
 <style>
   :root {
     --bg: #0f0f0f; --card: #1c1c1c; --field: #272727; --line: rgba(255,255,255,.08);
@@ -78,19 +78,23 @@
 <body>
   <header>
     <img src="icons/icon48.png" alt="">
-    <h1>YT Tercüman <span class="ver" id="ver"></span></h1>
-    <span id="server" class="pill">Kontrol ediliyor</span>
+    <h1><span data-i18n="appName">Tercüman</span> <span class="ver" id="ver"></span></h1>
+    <span id="server" class="pill" data-i18n="checking">Kontrol ediliyor</span>
   </header>
   <div id="note" class="note"></div>
 
   <main>
     <section>
-      <h2>Çeviri</h2>
+      <h2 data-i18n="sectionTranslation">Çeviri</h2>
       <div class="field">
-        <span>Model</span>
+        <span data-i18n="targetLang">Hedef dil</span>
+        <select id="target"><option value="tr">Türkçe</option></select>
+      </div>
+      <div class="field">
+        <span data-i18n="model">Model</span>
         <select id="model">
-          <optgroup id="localGroup" label="Yerel (Ollama, ücretsiz)"></optgroup>
-          <optgroup label="Claude API (ücretli, en iyi kalite)">
+          <optgroup id="localGroup" data-i18n-label="localGroup" label="Yerel (Ollama, ücretsiz)"></optgroup>
+          <optgroup data-i18n-label="claudeGroup" label="Claude API (ücretli, en iyi kalite)">
             <option value="claude-opus-5-5">Claude Opus 5.5</option>
             <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
             <option value="claude-haiku-5-5">Claude Haiku 5.5</option>
@@ -98,65 +102,76 @@
         </select>
       </div>
       <label class="row">
-        <div>Yapay zeka ile iyileştir<small>Anında çeviriyi seçili modelle arka planda yeniden çevirir. Claude ile önerilir.</small></div>
+        <div><span data-i18n="refine">Yapay zeka ile iyileştir</span><small data-i18n="refineHint"></small></div>
         <input id="refine" type="checkbox">
       </label>
       <label class="row">
-        <div>Her videoda otomatik başlat</div>
+        <div data-i18n="autoYouTube">YouTube'da otomatik başlat</div>
         <input id="autoStart" type="checkbox">
       </label>
       <label class="row">
-        <div>YouTube altyazısını gizle</div>
+        <div data-i18n="hideYt">Sitenin kendi altyazısını gizle</div>
         <input id="hideYt" type="checkbox">
       </label>
     </section>
 
     <section>
-      <h2>Terimler</h2>
+      <h2 data-i18n="sectionVoice">Ses</h2>
       <div class="field">
-        <span>Terim politikası</span>
-        <select id="termMode">
-          <option value="hybrid">Karma: İngilizce terim + ilk geçişte Türkçesi</option>
-          <option value="turkish">Türkçe karşılık kullan</option>
-          <option value="english">Teknik terimler İngilizce kalsın</option>
+        <span data-i18n="engine">Ses motoru</span>
+        <select id="voiceEngine">
+          <option value="edge" data-i18n="engineEdge"></option>
+          <option value="clone" data-i18n="engineClone"></option>
         </select>
+        <small id="engineHint"></small>
       </div>
-      <div class="field">
-        <span>Kişisel sözlük</span>
-        <textarea id="glossary" spellcheck="false" placeholder="overfitting = aşırı öğrenme&#10;inference = çıkarım"></textarea>
-        <small>Her satıra bir terim: <code>terim = karşılık</code></small>
+      <div class="two">
+        <div><span data-i18n="voice">Ses</span><select id="voice"></select></div>
+        <div><span data-i18n="speed">Temel hız</span>
+          <select id="ttsRate">
+            <option value="0" data-i18n="normal">Normal</option><option value="10">+10%</option><option value="20">+20%</option><option value="35">+35%</option>
+          </select></div>
       </div>
     </section>
 
     <section>
-      <h2>Dublaj</h2>
-      <div class="two">
-        <div><span>Ses</span>
-          <select id="voice">
-            <option value="tr-TR-AhmetNeural">Ahmet</option>
-            <option value="tr-TR-EmelNeural">Emel</option>
-          </select></div>
-        <div><span>Temel hız</span>
-          <select id="ttsRate">
-            <option value="0">Normal</option><option value="10">+%10</option><option value="20">+%20</option><option value="35">+%35</option>
-          </select></div>
+      <h2 data-i18n="sectionTerms">Terimler</h2>
+      <div class="field">
+        <span data-i18n="termPolicy">Terim politikası</span>
+        <select id="termMode">
+          <option value="hybrid" data-i18n="termHybrid"></option>
+          <option value="turkish" data-i18n="termNative"></option>
+          <option value="english" data-i18n="termEnglish"></option>
+        </select>
+      </div>
+      <div class="field">
+        <span data-i18n="glossary">Kişisel sözlük</span>
+        <textarea id="glossary" spellcheck="false" placeholder="overfitting = aşırı öğrenme&#10;inference = çıkarım"></textarea>
+        <small data-i18n="glossaryHint"></small>
       </div>
     </section>
 
     <section>
       <details id="claudeBox">
-        <summary>Claude API anahtarı</summary>
-        <div class="keyrow"><input id="key" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="saveKey">Kaydet</button></div>
-        <div class="field"><small>Yalnızca Claude modelleri için gerekir. Anahtar sadece bilgisayarındaki <code>backend/.env</code> dosyasına yazılır.</small></div>
+        <summary data-i18n="claudeKey">Claude API anahtarı</summary>
+        <div class="keyrow"><input id="key" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="saveKey" data-i18n="save">Kaydet</button></div>
+        <div class="field"><small data-i18n="keyHint"></small></div>
       </details>
+      <div class="row">
+        <div data-i18n="uiLang">Arayüz dili</div>
+        <select id="uiLang" style="width:auto">
+          <option value="auto">Auto</option><option value="tr">Türkçe</option><option value="en">English</option>
+        </select>
+      </div>
     </section>
   </main>
 
   <footer>
-    <span><kbd>Shift</kbd>+<kbd>T</kbd> altyazı</span>
-    <span><kbd>Shift</kbd>+<kbd>D</kbd> dublaj</span>
-    <span>İngilizce kelimeye tıkla: açıklama</span>
+    <span><kbd>Shift</kbd>+<kbd>T</kbd> <span data-i18n="shortcutSubs">altyazı</span></span>
+    <span><kbd>Shift</kbd>+<kbd>D</kbd> <span data-i18n="shortcutDub">dublaj</span></span>
+    <span data-i18n="clickWord">Kelimeye tıkla: açıklama</span>
   </footer>
+  <script src="i18n.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
