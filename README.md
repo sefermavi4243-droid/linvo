@@ -63,9 +63,10 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
 
 - **42 target languages,** including English, Spanish, German, French, Arabic, Hindi, Japanese, Korean, Chinese and Turkish
 - **Translation model:** instant draft, optional refinement with a local Ollama model or Claude
-- **Two voice engines:**
-  - *Neural voices* (Edge TTS), native per language
+- **Three voice engines:**
+  - *Neural voices* (Edge TTS), free, native per language
   - *Speaker's own voice* (Chatterbox Multilingual, MIT, 23 languages) on your GPU
+  - *ElevenLabs* with your own API key, the most natural option (Multilingual v2 or Flash v2.5)
 - **Term policy and personal glossary** for consistent technical vocabulary
 - **Live translation** of the current tab and the **vocabulary** notebook
 - **Interface** in English and Turkish
@@ -147,6 +148,7 @@ Then load the extension:
 - **Google Translate.** Caption text is sent for the instant draft.
 - **Anthropic.** Caption text is sent only if you select a Claude model.
 - **Microsoft Edge TTS.** Translated text is sent only if you use neural voices.
+- **ElevenLabs.** Translated text is sent only if you choose the ElevenLabs engine. Your key is stored only in `backend/.env`.
 - **Voice cloning, Whisper and live audio.** All run on your machine. Tab audio is captured only after you click **Translate this tab** and stops when you click **Stop** or close the tab.
 - **Vocabulary.** Saved words stay in the browser's local extension storage.
 
@@ -175,7 +177,7 @@ The README images are rendered from `docs/src/*.html` with headless Chrome: `pow
 **Voxlate**, her sitedeki videoları kendi dilinde izlemen için bir Chrome eklentisi ve yerel sunucudur.
 
 - **42 dilde anında çift dilli altyazı:** videonun tamamı birkaç saniyede çevrilir.
-- **Videoyla senkron dublaj:** doğal Edge sesleriyle ya da konuşmacının kendi sesiyle (Chatterbox, yerel GPU).
+- **Videoyla senkron dublaj:** ücretsiz Edge sesleri, konuşmacının kendi sesi (Chatterbox, yerel GPU) ya da kendi anahtarınla ElevenLabs.
 - **Terim paneli ve kişisel sözlük:** mühendislik ve yapay zekâ videoları için tutarlı terimler.
 - **Canlı çeviri:** canlı yayın, toplantı ya da sesi olan herhangi bir sekme.
 - **Kelime defteri:** aralıklı tekrar kartları ve Anki için CSV.
