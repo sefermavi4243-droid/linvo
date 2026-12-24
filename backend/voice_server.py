@@ -6,6 +6,7 @@ Run:  .venv-voice\\Scripts\\python voice_server.py   (listens on 127.0.0.1:8766,
 from __future__ import annotations
 
 import io
+import os
 import threading
 
 import torch
@@ -39,7 +40,8 @@ def model():
 class SynthBody(BaseModel):
     text: str
     lang: str = "tr"
-    ref: str  # path to a ~10 s WAV of the original speaker
+    ref: str  # path to a ~10 s WAV of the voice to imitate
+    cfg: float = 0.3  # 0.3 when the reference speaks another language (less accent), ~0.5 for a native one
 
 
 @app.get("/health")
@@ -55,12 +57,15 @@ def synth(body: SynthBody):
         raise HTTPException(400, f"unsupported language: {body.lang}")
     with _lock:
         m = model()
-        if _cond_ref != body.ref:  # speaker embedding is reused for every line of the same video
+        # The speaker embedding is reused for every line; the file's mtime catches a re-recorded custom voice.
+        key = f"{body.ref}|{os.path.getmtime(body.ref)}"
+        if _cond_ref != key:
             m.prepare_conditionals(body.ref, exaggeration=0.5)
-            _cond_ref = body.ref
+            _cond_ref = key
         with torch.inference_mode():
-            # Reference is usually another language; a lower cfg_weight limits accent transfer (Chatterbox docs).
-            wav = m.generate(body.text, language_id=lang, exaggeration=0.5, cfg_weight=0.3, temperature=0.7)
+            # A foreign-language reference needs a lower cfg_weight to limit accent transfer (Chatterbox docs).
+            wav = m.generate(body.text, language_id=lang, exaggeration=0.5,
+                             cfg_weight=max(0.0, min(1.0, body.cfg)), temperature=0.7)
     buf = io.BytesIO()
     torchaudio.save(buf, wav.cpu(), m.sr, format="wav")
     return Response(buf.getvalue(), media_type="audio/wav")

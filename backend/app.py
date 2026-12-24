@@ -567,16 +567,24 @@ def _make_ref_clip(job: Job) -> Path:
     return out
 
 
-async def _clone_synth(job: Job, text: str) -> bytes:
-    lock = REF_LOCKS.setdefault(job.vid, asyncio.Lock())
-    async with lock:  # one download per video even when several lines are requested at once
-        ref = await asyncio.to_thread(_make_ref_clip, job)
-    f = TTS_DIR / ("clone-" + hashlib.sha1(f"{job.vid}|{job.body.target}|{text}".encode()).hexdigest() + ".wav")
+CUSTOM_REF = VOICE_REFS / "custom.wav"  # the user's own recording or chosen file (voice.html)
+
+
+async def _clone_synth(job: Job, text: str, ref_kind: str = "speaker") -> bytes:
+    """ref_kind "speaker": imitate the video's speaker; "custom": the user's chosen native voice."""
+    if ref_kind == "custom" and CUSTOM_REF.exists():
+        ref, cfg, tag = CUSTOM_REF, 0.5, f"custom{int(CUSTOM_REF.stat().st_mtime)}"
+    else:
+        lock = REF_LOCKS.setdefault(job.vid, asyncio.Lock())
+        async with lock:  # one download per video even when several lines are requested at once
+            ref = await asyncio.to_thread(_make_ref_clip, job)
+        cfg, tag = 0.3, job.vid
+    f = TTS_DIR / ("clone-" + hashlib.sha1(f"{tag}|{job.body.target}|{text}".encode()).hexdigest() + ".wav")
     if f.exists():
         return f.read_bytes()
 
     def call():
-        body = json.dumps({"text": text, "lang": job.body.target, "ref": str(ref)}).encode()
+        body = json.dumps({"text": text, "lang": job.body.target, "ref": str(ref), "cfg": cfg}).encode()
         req = urllib.request.Request(VOICE_URL + "/synth", data=body, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.read()
@@ -584,6 +592,57 @@ async def _clone_synth(job: Job, text: str) -> bytes:
     audio = await asyncio.to_thread(call)
     f.write_bytes(audio)
     return audio
+
+
+@app.get("/voice/ref", dependencies=[Depends(require_ext_header)])
+async def voice_ref_info():
+    if not CUSTOM_REF.exists():
+        return {"exists": False}
+    return {"exists": True, "seconds": round(_wav_seconds_any(CUSTOM_REF), 1)}
+
+
+@app.get("/voice/ref/audio", dependencies=[Depends(require_ext_header)])
+async def voice_ref_audio():
+    if not CUSTOM_REF.exists():
+        raise HTTPException(404, "no custom voice")
+    return Response(CUSTOM_REF.read_bytes(), media_type="audio/wav")
+
+
+@app.post("/voice/ref", dependencies=[Depends(require_ext_header)])
+async def voice_ref_upload(request: Request):
+    """Save the user's voice sample (any audio format) as the custom cloning reference: silence
+    trimmed, best 10 s kept, 24 kHz mono."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    data = await request.body()
+    if not data or len(data) > 25_000_000:
+        raise HTTPException(400, "Ses dosyası boş ya da 25 MB'tan büyük")
+    if not shutil.which("ffmpeg"):
+        raise HTTPException(500, "ffmpeg gerekli")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "in"
+        src.write_bytes(data)
+        out = Path(tmp) / "out.wav"
+        p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af",
+                            "silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.4:stop_threshold=-45dB:stop_silence=0.2,"
+                            "loudnorm=I=-20:TP=-2", "-t", "12", "-ac", "1", "-ar", "24000", str(out)],
+                           capture_output=True)
+        if p.returncode != 0 or not out.exists():
+            raise HTTPException(400, "Ses dosyası okunamadı: " + p.stderr.decode("utf-8", "replace")[-200:])
+        secs = _wav_seconds_any(out)
+        if secs < 4:
+            raise HTTPException(400, f"Konuşma çok kısa ({secs:.1f} sn). En az 5-10 sn konuş.")
+        shutil.copyfile(out, CUSTOM_REF)
+    return {"ok": True, "seconds": round(secs, 1)}
+
+
+def _wav_seconds_any(path: Path) -> float:
+    import wave
+
+    with wave.open(str(path)) as w:
+        return w.getnframes() / w.getframerate()
 
 
 CLONE_MAX_TEMPO = 1.3  # beyond this, sped-up speech stops sounding natural; the client may add up to 1.2x more
@@ -649,7 +708,8 @@ def _wav_seconds(audio: bytes) -> float:
 
 @app.get("/dub", dependencies=[Depends(require_ext_header)])
 async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0,
-              engine: str = "edge", key: str = "", model: str = "", xmodel: str = "", edge_voice: str = ""):
+              engine: str = "edge", key: str = "", model: str = "", xmodel: str = "", edge_voice: str = "",
+              ref: str = "speaker"):
     """TTS for one subtitle, made to fit its time slot.
 
     1. Edge: re-synthesised faster inside the TTS engine (natural, no artefacts).
@@ -674,10 +734,10 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
         if job is None:
             raise HTTPException(404, "job not found")
         try:
-            audio = await _fit_clone_line(job, text, slot)
+            audio = await _fit_clone_line(job, text, slot, ref)
             over = _wav_seconds(audio) / slot if slot > 0.3 else 1
             if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
-                audio = await _fit_clone_line(job, short, slot)
+                audio = await _fit_clone_line(job, short, slot, ref)
             return Response(audio, media_type="audio/wav")
         except Exception as e:  # noqa: BLE001 - fall back to the neural Edge voice
             job.errors.append(f"Ses klonlama: {e}")
@@ -688,8 +748,8 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
     return Response(audio, media_type="audio/mpeg")
 
 
-async def _fit_clone_line(job: Job, text: str, slot: float) -> bytes:
-    audio = await _clone_synth(job, text)
+async def _fit_clone_line(job: Job, text: str, slot: float, ref: str = "speaker") -> bytes:
+    audio = await _clone_synth(job, text, ref)
     try:
         return await asyncio.to_thread(_fit_clone, audio, slot)
     except Exception as e:  # noqa: BLE001 - unfitted audio still plays, the client speeds it up
@@ -774,6 +834,17 @@ async def _fit_eleven_line(text: str, voice: str, model: str, rate: int, slot: f
     if slot > 0.3 and dur > slot * 1.03 and speed < 1.2:
         audio = await _eleven_synth(text, voice, model, min(1.2, speed * dur / slot + 0.02), lang)
     return audio
+
+
+@app.get("/eleven/usage", dependencies=[Depends(require_ext_header)])
+async def eleven_usage():
+    """Credits used and left this billing period."""
+    if not os.environ.get("ELEVENLABS_API_KEY"):
+        raise HTTPException(400, "ElevenLabs anahtarı yok")
+    sub = await asyncio.to_thread(_eleven_get, "/v1/user/subscription")
+    used, limit = sub.get("character_count", 0), sub.get("character_limit", 0)
+    return {"used": used, "limit": limit, "left": max(0, limit - used), "tier": sub.get("tier", ""),
+            "reset": sub.get("next_character_count_reset_unix")}
 
 
 @app.get("/voices/elevenlabs", dependencies=[Depends(require_ext_header)])
