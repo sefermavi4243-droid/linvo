@@ -20,8 +20,16 @@ window.chrome = {
       setTimeout(() => cb({ ok: true, data }), 0);
     },
   },
-  storage: { sync: {
-    get: (defaults, cb) => cb(Object.assign({}, defaults, window.MOCK_SETTINGS)),
-    set: () => Promise.resolve(),
-  }, onChanged: { addListener() {} } },
+  storage: {
+    sync: {
+      get: (defaults, cb) => cb(Object.assign({}, defaults, window.MOCK_SETTINGS)),
+      set: () => Promise.resolve(),
+    },
+    local: {
+      get: (defaults, cb) => cb(Object.assign({}, defaults, { vocab: window.MOCK_VOCAB || [] })),
+      set: (obj, cb) => { if (obj.vocab) window.MOCK_VOCAB = obj.vocab; cb && cb(); },
+    },
+    onChanged: { addListener() {} },
+  },
+  tabs: { create() {} },
 };
