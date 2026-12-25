@@ -2,12 +2,13 @@
 window.MOCK_SETTINGS = Object.assign({
   target: "es", model: "ollama:qwen3:8b", refine: true, termMode: "hybrid",
   glossary: "overfitting = sobreajuste\ninference = inferencia", voiceEngine: "clone",
-  voice: "es-ES-AlvaroNeural", ttsRate: 10, autoStart: true, hideYt: true, uiLang: "en",
+  voice: "es-ES-AlvaroNeural", ttsRate: 10, autoStart: false, hideYt: true, uiLang: "en", cloneRef: "custom",
 }, window.MOCK_SETTINGS || {});
 
 window.chrome = {
   runtime: {
-    getManifest: () => ({ version: "2.1.0" }),
+    getManifest: () => ({ version: "2.2.0" }),
+    getURL: (p) => p,
     sendMessage(msg, cb) {
       const p = msg.path.split("?")[0];
       const data = {
@@ -16,6 +17,8 @@ window.chrome = {
         "/config": { has_key: false, key_hint: "", default_model: "claude-opus-5-5" },
         "/models": { local: [{ id: "ollama:qwen3:8b", size_gb: 5.2 }], ollama_error: "" },
         "/voice/status": { clone: true },
+        "/voice/ref": { exists: true, seconds: 10.5 },
+        "/eleven/usage": null,
       }[p];
       setTimeout(() => cb({ ok: true, data }), 0);
     },
@@ -31,5 +34,5 @@ window.chrome = {
     },
     onChanged: { addListener() {} },
   },
-  tabs: { create() {} },
+  tabs: { create() {}, query: async () => [{ id: 1, url: "https://example.org/" }] },
 };

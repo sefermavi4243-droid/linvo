@@ -1,4 +1,4 @@
-# Renders the README images from docs/src/*.html with headless Chrome (2x pixel density).
+# Renders the README images (order matters: _frame.png first, banner after player-menu) from docs/src/*.html with headless Chrome (2x pixel density).
 $ErrorActionPreference = "Continue"  # Chrome logs to stderr; Windows PowerShell 5 would treat that as fatal
 $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
             "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -6,8 +6,9 @@ $src = $PSScriptRoot
 $out = Join-Path (Split-Path $src) "assets"
 $profileDir = Join-Path $env:TEMP "voxlate-render-profile"
 $shots = @(
-  @{ page = "banner.html";       file = "banner.png";       w = 1280; h = 640 },
+  @{ page = "frame.html";        file = "_frame.png";       w = 1456; h = 818 },
   @{ page = "menu.html";         file = "player-menu.png";  w = 1456; h = 818 },
+  @{ page = "banner.html";       file = "banner.png";       w = 1280; h = 640 },
   @{ page = "popup.html";        file = "popup.png";        w = 360;  h = 900 },
   @{ page = "architecture.html"; file = "architecture.png"; w = 1280; h = 600 },
   @{ page = "review.html";       file = "review.png";       w = 900;  h = 700 },

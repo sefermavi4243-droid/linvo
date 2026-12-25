@@ -27,11 +27,11 @@
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const p = document.getElementById("p");
 
-    // Bilingual subtitle: real line from the translation server (English -> Japanese).
+    // Bilingual subtitle over our own sample slide (English -> Japanese).
     const ov = el("div", "ytt-overlay"); ov.style.bottom = "17%"; ov.style.right = "560px";
     const box = el("div", "ytt-box");
-    const src = el("div", "ytt-src", "Each one of these holds a number that represents the grayscale value of the corresponding pixel.");
-    const tr = el("div", "ytt-tr", "これらのそれぞれには、対応するピクセルのグレースケール値を表す数値が保持されます。");
+    const src = el("div", "ytt-src", "Each step moves the weights a little way downhill, toward a lower loss.");
+    const tr = el("div", "ytt-tr", "各ステップで重みを少しずつ坂の下へ動かし、損失を小さくしていきます。");
     src.style.fontSize = "17px"; tr.style.fontSize = "25px";
     box.append(src, tr); ov.append(box); p.append(ov);
 
