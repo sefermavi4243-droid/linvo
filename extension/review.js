@@ -16,7 +16,7 @@ let queue = [];
 let cur = null;
 let flipped = false;
 
-function when(ms) {
+function dueLabel(ms) {
   const d = ms - Date.now();
   if (d <= 0) return t("dueNow");
   if (d < 3600e3) return t("inMin", Math.max(1, Math.round(d / 60e3)));
@@ -36,7 +36,7 @@ function highlight(node, sentence, term) {
 
 function waitLabel(item, g) {
   const next = V.schedule(item, g);
-  return when(Date.now() + next.wait);
+  return dueLabel(Date.now() + next.wait);
 }
 
 function renderCard() {
@@ -52,7 +52,7 @@ function renderCard() {
       done.append(el("b", null, t("vocabTitle")), t("nothingYet"));
     } else {
       const next = Math.min(...all.map((x) => x.due));
-      done.append(el("b", null, "✓"), t("allDone", when(next)));
+      done.append(el("b", null, "✓"), t("allDone", dueLabel(next)));
     }
     return;
   }
@@ -124,7 +124,7 @@ function renderList() {
     const w = el("div", "w", x.term);
     if (x.meaning) w.append(el("span", null, x.meaning));
     const r = el("div", "r");
-    r.append(el("span", null, when(x.due)));
+    r.append(el("span", null, dueLabel(x.due)));
     if (x.url) {
       const a = el("a", null, t("openVideo"));
       a.href = V.linkAt(x.url, x.t);

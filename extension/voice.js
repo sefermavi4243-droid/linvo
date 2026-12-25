@@ -7,7 +7,7 @@ const t = I.t;
 const $ = (id) => document.getElementById(id);
 const MAX_S = 12;
 
-function status(msg, kind = "") {
+function showStatus(msg, kind = "") {
   $("status").textContent = msg || "";
   $("status").className = "status " + kind;
 }
@@ -22,21 +22,21 @@ async function loadCurrent() {
       $("current").src = URL.createObjectURL(blob);
     }
   } catch (_) {
-    status(t("serverDown"), "bad");
+    showStatus(t("serverDown"), "bad");
   }
 }
 
 async function upload(blob) {
-  status(t("voiceSaving"));
+  showStatus(t("voiceSaving"));
   try {
     const r = await fetch(API + "/voice/ref", { method: "POST", headers: { "X-Voxlate": "1" }, body: blob });
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
-    status(t("voiceSaved", j.seconds), "ok");
+    showStatus(t("voiceSaved", j.seconds), "ok");
     chrome.storage.sync.set({ voiceEngine: "clone", cloneRef: "custom" });
     loadCurrent();
   } catch (e) {
-    status(e.message === "Failed to fetch" ? t("serverDown") : e.message, "bad");
+    showStatus(e.message === "Failed to fetch" ? t("serverDown") : e.message, "bad");
   }
 }
 
@@ -47,7 +47,7 @@ async function startRecording() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch (_) {
-    status(t("voiceMicDenied"), "bad");
+    showStatus(t("voiceMicDenied"), "bad");
     return;
   }
   const chunks = [];
@@ -72,7 +72,7 @@ async function startRecording() {
   mr.start();
   $("rec").textContent = t("voiceStop");
   $("rec").classList.add("rec");
-  status("");
+  showStatus("");
   const tick = () => {
     if (!rec) return;
     const s = (performance.now() - t0) / 1000;

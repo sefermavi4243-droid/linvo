@@ -8,7 +8,7 @@ function post(tabId, data) {
 }
 
 async function start({ streamId, tabId, lang }) {
-  stop();
+  stopCapture();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { mandatory: { chromeMediaSource: "tab", chromeMediaSourceId: streamId } },
     video: false,
@@ -35,7 +35,7 @@ async function start({ streamId, tabId, lang }) {
   session = { stream, ctx, ws, tabId };
 }
 
-function stop() {
+function stopCapture() {
   if (!session) return;
   const { stream, ctx, ws } = session;
   session = null;
@@ -50,7 +50,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     start(msg).then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e.message }));
     return true;
   }
-  if (msg.type === "live-stop") stop();
+  if (msg.type === "live-stop") stopCapture();
   if (msg.type === "live-lang" && session && session.ws.readyState === WebSocket.OPEN) {
     session.ws.send(JSON.stringify({ target: msg.lang }));
   }
