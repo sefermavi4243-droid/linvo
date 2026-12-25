@@ -3,6 +3,15 @@
 All notable changes to Linvo. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.3.1] - 2026-12-25
+
+### Fixed
+- Dubbed voice no longer races: lines are sped up at most about 1.15x in total (was up to 1.6x). A line that is still long is shortened by the model, or allowed to finish up to 1.2 s into the next one.
+- Dubbing no longer waits on the model: shortening runs in the background and upcoming long lines are shortened ahead of the playhead.
+- Faster Edge dubbing: the speaking rate is guessed from the line length, so most lines are made in one pass.
+- Voice cloning after a seek: the line nearest the playhead is made first and lines already passed are skipped.
+- Local models now really shorten dubbing lines (a word limit instead of a percentage).
+
 ## [2.3.0] - 2026-12-25
 
 ### Changed
@@ -52,6 +61,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 First public release.
 
+[2.3.1]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.0.0...v2.2.0
 [2.0.0]: https://github.com/sefermavi4243-droid/linvo/releases/tag/v2.0.0
