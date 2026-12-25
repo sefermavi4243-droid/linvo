@@ -606,6 +606,75 @@ def _make_ref_clip(job: Job) -> Path:
 CUSTOM_REF = VOICE_REFS / "custom.wav"  # the user's own recording or chosen file (voice.html)
 
 
+class StaleLine(Exception):
+    """The player has already moved past this line: making it would only delay the next ones."""
+
+
+class _NearestFirst:
+    """One GPU job at a time, the line closest to the playhead first.
+
+    Voice cloning makes about one line per second or two. A plain FIFO keeps working through lines
+    queued before a seek while the lines now on screen wait; this picks again every time the GPU
+    frees up and drops lines the player has already passed."""
+
+    def __init__(self):
+        self.busy = False
+        self.waiting: list[tuple[object, asyncio.Future]] = []
+
+    async def run(self, rank, fn):
+        """rank() -> float (lower goes first) or None when the line is stale."""
+        fut = asyncio.get_running_loop().create_future()
+        self.waiting.append((rank, fut))
+        self._grant()
+        try:
+            await fut
+        except asyncio.CancelledError:  # request dropped while waiting: never leave the GPU marked busy
+            if fut.done() and not fut.cancelled() and fut.exception() is None:
+                self.busy = False
+                self._grant()
+            raise
+        try:
+            return await fn()
+        finally:
+            self.busy = False
+            self._grant()
+
+    def _grant(self):
+        while not self.busy and self.waiting:
+            ranked = []
+            for rank, fut in self.waiting:
+                if fut.done():  # cancelled while waiting
+                    continue
+                r = rank()
+                if r is None:
+                    fut.set_exception(StaleLine())
+                else:
+                    ranked.append((r, rank, fut))
+            if not ranked:
+                self.waiting = []
+                return
+            ranked.sort(key=lambda x: x[0])
+            _, _, fut = ranked[0]
+            self.waiting = [(rk, f) for _, rk, f in ranked[1:]]
+            self.busy = True
+            fut.set_result(None)
+
+
+CLONE_QUEUE = _NearestFirst()
+
+
+def _line_rank(job: Job, text: str):
+    """Seconds from the playhead to the line's start; None once the line is well behind it."""
+    def rank():
+        s = next((x for x in job.sentences or [] if x.get("tr") == text), None)
+        if s is None:
+            return 1e6  # a shortened line: no index, keep it at the back
+        if s["end"] < job.playhead - 1.5:
+            return None
+        return max(-1.0, s["start"] - job.playhead)
+    return rank
+
+
 async def _clone_synth(job: Job, text: str, ref_kind: str = "speaker") -> bytes:
     """ref_kind "speaker": imitate the video's speaker; "custom": the user's chosen native voice."""
     if ref_kind == "custom" and CUSTOM_REF.exists():
@@ -625,9 +694,14 @@ async def _clone_synth(job: Job, text: str, ref_kind: str = "speaker") -> bytes:
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.read()
 
-    audio = await asyncio.to_thread(call)
-    f.write_bytes(audio)
-    return audio
+    async def make():
+        if f.exists():  # made while this request waited
+            return f.read_bytes()
+        audio = await asyncio.to_thread(call)
+        f.write_bytes(audio)
+        return audio
+
+    return await CLONE_QUEUE.run(_line_rank(job, text), make)
 
 
 @app.get("/voice/ref", dependencies=[Depends(require_ext_header)])
@@ -681,7 +755,11 @@ def _wav_seconds_any(path: Path) -> float:
         return w.getnframes() / w.getframerate()
 
 
-CLONE_MAX_TEMPO = 1.3  # beyond this, sped-up speech stops sounding natural; the client may add up to 1.2x more
+# Speed limits for fitting a line into its slot. Past about 1.15x speech sounds rushed, so a line
+# that is still too long is shortened by the model (or allowed to spill into the next pause).
+CLONE_MAX_TEMPO = 1.12  # atempo on cloned speech; the client may add up to CLIENT_MAX_FIT more
+EDGE_MAX_RATE = 18  # Edge rate in percent over normal speech when fitting (the base rate may be higher)
+CONDENSE_AT = 1.08  # a fitted line still this much longer than its slot gets a shorter version
 
 
 def _fit_clone(audio: bytes, slot: float) -> bytes:
@@ -717,49 +795,121 @@ async def voice_status():
 
 
 CONDENSED: OrderedDict[str, str] = OrderedDict()
-CLIENT_MAX_FIT = 1.2  # extra speed-up the client may apply on top (content.js dubTick)
+CONDENSING: dict[str, asyncio.Task] = {}
+CLIENT_MAX_FIT = 1.06  # extra speed-up the client may apply on top (content.js dubTick)
+_condense_gate = {"local": asyncio.Semaphore(1), "cloud": asyncio.Semaphore(3)}
+LOOKAHEAD_LINES = 10  # lines after the one being dubbed whose length is checked ahead of time
+EST_CHARS_PER_SEC = 13.0  # Turkish neural Edge voices at normal rate (measured 12-14)
 
 
-async def _condensed(job: Job | None, text: str, ratio: float, model: str) -> str | None:
-    """Ask the translation model for a shorter line when even sped-up speech overruns its slot."""
+def _condense_key(job: Job, text: str, model: str) -> str:
+    return f"{job.body.target}|{model}|{text}"
+
+
+def _start_condense(job: Job | None, text: str, ratio: float, model: str) -> asyncio.Task | None:
+    """Start (or reuse) a background request for a shorter line. Never blocks the caller."""
     if not model or job is None:
         return None
-    k = f"{job.body.target}|{model}|{text}"
-    if k not in CONDENSED:
+    k = _condense_key(job, text, model)
+    if k in CONDENSED:
+        return None
+    if k in CONDENSING:
+        return CONDENSING[k]
+
+    async def run():
         src = next((x["src"] for x in job.sentences or [] if x.get("tr") == text), "")
         translator.TARGET.set(job.body.target)
         try:
-            CONDENSED[k] = await translator.condense_for_dub(model, src, text, ratio)
+            async with _condense_gate["local" if translator.is_local(model) else "cloud"]:
+                CONDENSED[k] = await translator.condense_for_dub(model, src, text, ratio)
         except Exception as e:  # noqa: BLE001 - keep the long line rather than fail the dub
             job.errors.append(f"Dublaj kısaltma: {e}")
-            return None
+            CONDENSED[k] = text
+        finally:
+            CONDENSING.pop(k, None)
         if len(CONDENSED) > 2000:
             CONDENSED.popitem(last=False)
-    return CONDENSED[k] if CONDENSED[k] != text else None
+
+    CONDENSING[k] = asyncio.create_task(run())
+    return CONDENSING[k]
+
+
+def _condensed_now(job: Job | None, text: str, model: str) -> str | None:
+    if not model or job is None:
+        return None
+    short = CONDENSED.get(_condense_key(job, text, model))
+    return short if short and short != text else None
+
+
+async def _condensed(job: Job | None, text: str, ratio: float, model: str, wait: float) -> str | None:
+    """A shorter line if one is ready within `wait` seconds; otherwise it keeps coming in the background."""
+    if (short := _condensed_now(job, text, model)) or not (task := _start_condense(job, text, ratio, model)):
+        return short
+    try:
+        await asyncio.wait_for(asyncio.shield(task), wait)
+    except TimeoutError:
+        return None
+    return _condensed_now(job, text, model)
+
+
+def _slot_of(sentences: list[dict], i: int) -> float:
+    """Same rule as slotOf in content.js: until the next line starts, at most 1.2 s past this one's end."""
+    s = sentences[i]
+    nxt = sentences[i + 1]["start"] if i + 1 < len(sentences) else s["end"] + 1.2
+    return max(0.6, min(nxt, s["end"] + 1.2) - s["start"])
+
+
+def _look_ahead(job: Job | None, text: str, model: str, rate: int) -> None:
+    """Shorten the next lines that will clearly overrun, before the player reaches them."""
+    if not model or job is None or not job.sentences:
+        return
+    sents = job.sentences
+    i = next((k for k, x in enumerate(sents) if x.get("tr") == text), -1)
+    if i < 0:
+        return
+    cps = EST_CHARS_PER_SEC * (1 + max(rate, EDGE_MAX_RATE) / 100)
+    for k in range(i + 1, min(len(sents), i + 1 + LOOKAHEAD_LINES)):
+        tr = (sents[k].get("tr") or "").lstrip("⚠ ").strip()
+        ratio = len(tr) / cps / _slot_of(sents, k)
+        if tr and ratio > 1.25:
+            _start_condense(job, tr, ratio, model)
 
 
 def _wav_seconds(audio: bytes) -> float:
     return (len(audio) - audio.find(b"data") - 8) / (24000 * 2)
 
 
+def _wait_for(model: str) -> float:
+    """How long a dub request may wait for a shorter line: a cold local model takes far longer."""
+    return 0.8 if translator.is_local(model) else 2.5
+
+
 @app.get("/dub", dependencies=[Depends(require_ext_header)])
 async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: float = 0,
               engine: str = "edge", key: str = "", model: str = "", xmodel: str = "", edge_voice: str = "",
-              ref: str = "speaker"):
-    """TTS for one subtitle, made to fit its time slot.
+              ref: str = "speaker", t: float = -1):
+    """TTS for one subtitle, made to fit its time slot without sounding rushed.
 
-    1. Edge: re-synthesised faster inside the TTS engine (natural, no artefacts).
-       Clone: padding and long pauses trimmed, then sped up with atempo (pitch kept).
-    2. If it still overruns by more than the client can absorb, the translation model writes a
-       shorter line and that is spoken instead."""
+    1. If a shorter version of the line is already known, speak that.
+    2. Edge: re-synthesised a little faster inside the TTS engine (at most EDGE_MAX_RATE).
+       Clone: padding and long pauses trimmed, then at most CLONE_MAX_TEMPO with atempo.
+    3. Still too long: ask the model for a shorter line, waiting only briefly; otherwise it is
+       made in the background for next time and the client lets this line spill into the pause.
+    Upcoming long lines are shortened ahead of the playhead, so step 1 usually applies."""
     job = JOBS.get(key) if key else None
+    if job and t >= 0:
+        job.playhead = t  # the nearest-first clone queue and look-ahead follow the player
+    if engine == "clone" and translator.is_local(model):
+        model = ""  # a local LLM would have to share the 8 GB GPU with Chatterbox
+    _look_ahead(job, text, model, rate)
+    spoken = _condensed_now(job, text, model) or text
     if engine == "elevenlabs":
         lang = job.body.target if job else "tr"
         xm = xmodel if xmodel in ELEVEN_MODELS else "eleven_multilingual_v2"
         try:
-            audio = await _fit_eleven_line(text, voice, xm, rate, slot, lang)
+            audio = await _fit_eleven_line(spoken, voice, xm, rate, slot, lang)
             over = len(audio) / ELEVEN_BYTES_PER_SEC / slot if slot > 0.3 else 1
-            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+            if over > CONDENSE_AT and spoken == text and (short := await _condensed(job, text, over, model, _wait_for(model))):
                 audio = await _fit_eleven_line(short, voice, xm, rate, slot, lang)
             return Response(audio, media_type="audio/mpeg")
         except HTTPException as e:  # bad key / quota: keep dubbing with the free Edge voice
@@ -770,18 +920,18 @@ async def dub(text: str, voice: str = "tr-TR-AhmetNeural", rate: int = 0, slot: 
         if job is None:
             raise HTTPException(404, "job not found")
         try:
-            audio = await _fit_clone_line(job, text, slot, ref)
+            audio = await _fit_clone_line(job, spoken, slot, ref)
             over = _wav_seconds(audio) / slot if slot > 0.3 else 1
-            # A local LLM would have to share the 8 GB GPU with Chatterbox: shorten lines only with Claude.
-            short_model = "" if translator.is_local(model) else model
-            if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, short_model)):
+            if over > CONDENSE_AT and spoken == text and (short := await _condensed(job, text, over, model, _wait_for(model))):
                 audio = await _fit_clone_line(job, short, slot, ref)
             return Response(audio, media_type="audio/wav")
+        except StaleLine:
+            raise HTTPException(410, "line already passed") from None
         except Exception as e:  # noqa: BLE001 - fall back to the neural Edge voice
             job.errors.append(f"Ses klonlama: {e}")
-    audio = await _fit_edge_line(text, voice, rate, slot)
+    audio = await _fit_edge_line(spoken, voice, rate, slot)
     over = len(audio) / EDGE_BYTES_PER_SEC / slot if slot > 0.3 else 1
-    if over > CLIENT_MAX_FIT and (short := await _condensed(job, text, over, model)):
+    if over > CONDENSE_AT and spoken == text and (short := await _condensed(job, text, over, model, _wait_for(model))):
         audio = await _fit_edge_line(short, voice, rate, slot)
     return Response(audio, media_type="audio/mpeg")
 
@@ -818,12 +968,31 @@ async def _fit_clone_line(job: Job, text: str, slot: float, ref: str = "speaker"
         return audio
 
 
+def _edge_rate_guess(text: str, rate: int, slot: float) -> int:
+    """The Edge rate a line will need, guessed from its length, so most lines are synthesised once.
+
+    Errs towards the base rate (assumes brisk speech); a miss costs one re-take, as before."""
+    if slot <= 0.3:
+        return rate
+    need = len(text) / (EST_CHARS_PER_SEC * 1.1) / slot  # speed factor relative to normal speech
+    if need * 100 - 100 <= rate + 4:
+        return rate
+    return min(max(rate, EDGE_MAX_RATE), int(need * 100 - 100))
+
+
 async def _fit_edge_line(text: str, voice: str, rate: int, slot: float) -> bytes:
-    audio = await _synth(text, voice, rate)
+    first = _edge_rate_guess(text, rate, slot)
+    audio = await _synth(text, voice, first)
     dur = len(audio) / EDGE_BYTES_PER_SEC
+    if first > rate:  # already sped up: re-take only if it still clearly overruns
+        need = (1 + first / 100) * dur / slot
+        fitted = min(max(rate, EDGE_MAX_RATE), int(need * 100 - 100) + 3)
+        if dur > slot * 1.06 and fitted > first:
+            audio = await _synth(text, voice, fitted)
+        return audio
     if slot > 0.3 and dur > slot * 1.03:
         need = (1 + rate / 100) * dur / slot  # speed factor relative to normal speech
-        fitted = min(60, max(rate, int(need * 100 - 100) + 3))
+        fitted = min(max(rate, EDGE_MAX_RATE), int(need * 100 - 100) + 3)
         if fitted > rate:
             audio = await _synth(text, voice, fitted)
     return audio
@@ -888,12 +1057,12 @@ async def _eleven_synth(text: str, voice: str, model: str, speed: float, lang: s
 
 
 async def _fit_eleven_line(text: str, voice: str, model: str, rate: int, slot: float, lang: str) -> bytes:
-    """ElevenLabs speaks 0.7x-1.2x; one faster re-take when the line would overrun its slot."""
-    speed = max(0.7, min(1.2, 1 + rate / 100))
+    """ElevenLabs speaks 0.7x-1.2x; one slightly faster re-take (at most 1.15x) when the line overruns."""
+    speed = max(0.7, min(1.15, 1 + rate / 100))
     audio = await _eleven_synth(text, voice, model, speed, lang)
     dur = len(audio) / ELEVEN_BYTES_PER_SEC
-    if slot > 0.3 and dur > slot * 1.03 and speed < 1.2:
-        audio = await _eleven_synth(text, voice, model, min(1.2, speed * dur / slot + 0.02), lang)
+    if slot > 0.3 and dur > slot * 1.03 and speed < 1.15:
+        audio = await _eleven_synth(text, voice, model, min(1.15, speed * dur / slot + 0.02), lang)
     return audio
 
 

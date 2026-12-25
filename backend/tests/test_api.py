@@ -82,7 +82,7 @@ def test_voice_ref_upload_trims_to_12s(client):
 @needs_ffmpeg
 def test_fit_clone_respects_tempo_cap():
     src = tone_wav(6.0)
-    fitted = server._fit_clone(src, slot=5.0)
-    assert server._wav_seconds(fitted) <= 5.05  # fits the slot
+    fitted = server._fit_clone(src, slot=5.5)  # needs about 1.09x, inside the cap
+    assert server._wav_seconds(fitted) <= 5.6  # fits the slot
     capped = server._fit_clone(src, slot=2.0)  # would need 3x: capped at CLONE_MAX_TEMPO
     assert server._wav_seconds(capped) >= 6.0 / server.CLONE_MAX_TEMPO * 0.75
