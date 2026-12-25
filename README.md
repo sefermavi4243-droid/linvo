@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/sefermavi4243-droid/voxlate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sefermavi4243-droid/voxlate/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Chrome MV3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
@@ -165,10 +166,28 @@ extension/      Chrome MV3 extension (content script, popup, service worker, i18
 backend/        FastAPI server: captions, segmentation, translation, TTS
   live.py           live tab-audio captions (WebSocket /live)
   voice_server.py   optional Chatterbox voice-cloning server on :8766
+  tests/            pytest suite
 docs/           README images and the HTML sources used to render them
 ```
 
 The README images are rendered from `docs/src/*.html` with headless Chrome: `powershell docs/src/render.ps1`.
+
+## Development
+
+```bash
+# Backend: lint and tests (isolated cache, no keys or network needed)
+cd backend
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\ruff check .
+.venv\Scripts\pytest -q
+
+# Extension: lint and tests
+npm ci
+npm run lint
+npm test
+```
+
+CI runs both on every push. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
