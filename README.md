@@ -26,6 +26,11 @@
   <a href="#türkçe">Türkçe</a>
 </p>
 
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Voxlate on YouTube: English captions with Turkish translations under them, dubbing switched on from the player menu" width="88%"><br>
+  <sub>Recorded on <a href="https://www.youtube.com/watch?v=_T8cn2J13-4">How We Are Going to the Moon</a>, a NASA video in the public domain. NASA does not endorse Voxlate.</sub>
+</p>
+
 ---
 
 ## Why Voxlate
