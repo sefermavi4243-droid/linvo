@@ -21,3 +21,4 @@ Thumbs.db
 .vscode/
 .idea/
 backend/vendor/
+node_modules/
