@@ -22,3 +22,7 @@ Thumbs.db
 .idea/
 backend/vendor/
 node_modules/
+
+# landing page build output
+site/shots/
+site/.taste-skill/
