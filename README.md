@@ -18,6 +18,7 @@
 </p>
 
 <p align="center">
+  <a href="https://sefermavi4243-droid.github.io/voxlate/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -153,6 +154,8 @@ Then load the extension:
 - **Voice cloning, Whisper and live audio.** All run on your machine. Tab audio is captured only after you click **Translate this tab** and stops when you click **Stop** or close the tab.
 - **Vocabulary.** Saved words stay in the browser's local extension storage.
 
+The full policy: [sefermavi4243-droid.github.io/voxlate/privacy.html](https://sefermavi4243-droid.github.io/voxlate/privacy.html).
+
 ## Known limitations
 
 - Sites that require a login and do not expose captions on the page (for example some Vimeo videos) cannot be read by yt-dlp.
@@ -168,6 +171,8 @@ backend/        FastAPI server: captions, segmentation, translation, TTS
   voice_server.py   optional Chatterbox voice-cloning server on :8766
   tests/            pytest suite
 docs/           README images and the HTML sources used to render them
+  store/            Chrome Web Store screenshots and promo tiles
+site/           landing page and privacy policy, deployed to GitHub Pages
 ```
 
 The README images are rendered from `docs/src/*.html` with headless Chrome: `powershell docs/src/render.ps1`.
