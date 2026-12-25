@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sand" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voxlate: video translation and dubbing for Chrome</title>
+<meta name="description" content="A free, open-source Chrome extension that subtitles and dubs videos in 42 languages, with a server that runs on your own computer.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Voxlate: video translation and dubbing for Chrome">
+<meta property="og:description" content="Subtitles in 42 languages and a dubbed voice timed to each line, on YouTube and most video sites.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#18191b">
+<!-- <link rel="canonical" href="https://[the project's domain]/"> -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #18191b; --p-surface: #222427; --p-ink: #eff0f1; --p-muted: #9c9ea3;
+  --p-accent: #ff4a1f; --p-accent-ink: #18191b; --p-action: #ff4a1f; --p-action-ink: #18191b;
+  --p-inv-bg: #eff0f1; --p-inv-surface: #dedfe0; --p-inv-ink: #18191b; --p-inv-muted: #5b5c5e;
+  --p-inv-accent: #18191b; --p-inv-accent-ink: #eff0f1; --p-inv-action: #18191b; --p-inv-action-ink: #eff0f1;
+  --font-display: "Urbanist", system-ui, sans-serif;
+  --font-text: "Urbanist", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+}
+</style>
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/counter-rolls/moment.js">
+<style>
+  /* ---- the player, drawn in HTML (inside the hero visual) ---- */
+  .vx-player { position: absolute; inset: 0; background: #0b0b0c; color: #f1f1f1; font-family: var(--font-text); overflow: hidden; }
+  .vx-slide { position: absolute; inset: 0 0 96px 0; display: grid; place-items: center; }
+  .vx-slide svg { width: 78%; height: auto; max-height: 72%; }
+  .vx-slide .vx-curve { fill: none; stroke: #e8e8e8; stroke-width: 3; }
+  .vx-slide .vx-axis { stroke: #555; stroke-width: 2; }
+  .vx-slide .vx-step { fill: var(--accent); }
+  .vx-slide .vx-trail { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 6; }
+  .vx-slide text { fill: #cfcfcf; font: 500 22px var(--font-mono); }
+  .vx-subs { position: absolute; left: 6%; right: 6%; bottom: 84px; display: grid; gap: 6px; text-align: center; }
+  .vx-subs span { justify-self: center; background: rgba(8,8,8,.78); padding: 4px 12px; border-radius: 6px; }
+  .vx-subs .vx-src { font-size: 15px; color: #c9c9c9; }
+  .vx-subs .vx-tr { font-size: 21px; font-weight: 600; line-height: 1.3; }
+  .vx-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; padding: 0 20px; display: flex; align-items: center; gap: 14px; }
+  .vx-track { position: absolute; left: 20px; right: 20px; top: 0; height: 4px; background: rgba(255,255,255,.25); border-radius: 2px; }
+  .vx-track i { display: block; width: 37%; height: 100%; background: #ff0033; border-radius: 2px; }
+  .vx-time { font: 500 13px var(--font-mono); color: #ddd; }
+  .vx-badge { margin-left: auto; font: 600 12px var(--font-text); background: #ff0033; color: #fff; padding: 3px 8px; border-radius: 4px; }
+  .vx-menu { position: absolute; top: 24px; right: 24px; width: 268px; background: rgba(28,28,28,.96); border-radius: 12px; padding: 14px 16px; display: grid; gap: 12px; font-size: 14px; }
+  .vx-menu b { font-size: 15px; font-weight: 600; }
+  .vx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .vx-pill { background: #333; border-radius: 14px; padding: 3px 10px; font-size: 13px; }
+  .vx-seg { display: flex; background: #2b2b2b; border-radius: 14px; padding: 2px; font-size: 12px; }
+  .vx-seg span { padding: 3px 8px; border-radius: 12px; color: #bbb; }
+  .vx-seg .on { background: #f1f1f1; color: #111; }
+  .vx-toggle { width: 34px; height: 18px; border-radius: 9px; background: #ff0033; position: relative; }
+  .vx-toggle::after { content: ""; position: absolute; right: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+  @media (max-width: 1023px) { .vx-menu { display: none; } }
+  @media (max-width: 639px) { .vx-subs { bottom: 66px; } .vx-subs .vx-tr { font-size: 16px; } .vx-subs .vx-src { font-size: 12px; } .vx-slide { inset: 0 0 72px 0; } }
+
+  /* ---- the transcript window (app-frame) ---- */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .vx-fit > [hidden] { display: none; }
+  .vx-pane-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--u-line); font-size: 14px; font-weight: 600; }
+  .vx-pane-head .vx-chip { margin-left: auto; font-weight: 500; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--u-line); }
+  .vx-lines { list-style: none; margin: 0; padding: 6px 0; }
+  .vx-lines li { display: grid; grid-template-columns: 52px 1fr; gap: 4px 12px; padding: 10px 18px; font-size: 14px; line-height: 1.45; }
+  .vx-lines li time { font: 500 13px var(--font-mono); color: var(--u-ink, var(--ink)); padding-top: 2px; }
+  .vx-lines li p { margin: 0; }
+  .vx-lines li p + p { grid-column: 2; opacity: .86; }
+  .vx-lines li.is-now { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+  .vx-lines mark { background: none; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .vx-explain { padding: 24px 28px; display: grid; gap: 16px; font-size: 15px; line-height: 1.6; }
+  .vx-explain h4 { margin: 0; font: 600 22px var(--font-display); }
+  .vx-explain .vx-def { margin: 0; font-size: 17px; }
+  .vx-explain .vx-note { margin: 0; color: var(--u-muted); }
+  .vx-explain .vx-ctx { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--u-line); font-size: 14px; }
+  .vx-explain .vx-actions { display: flex; gap: 8px; }
+  .vx-explain .vx-actions span { font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--u-border); }
+  .vx-explain .vx-actions .on { background: var(--accent); border-color: var(--accent); color: #18191b; }
+  .vx-terms { display: flex; flex-wrap: wrap; gap: 8px; }
+  .vx-terms span { font-size: 13px; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--u-border); }
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+
+  /* ---- feature panels ---- */
+  #features .panel { --p-h: 300px; background: var(--surface); }
+  @media (max-width: 1279px) { #features .panel { --p-h: 236px; } }
+  @media (min-width: 640px) and (max-width: 1023px) { #features .panel { --p-h: 380px; } #voices .frame { aspect-ratio: auto; height: 380px; } }
+  @media (max-width: 639px) { #features .panel { --p-h: 150px; } }
+  .vx-flow { position: relative; margin-top: var(--s-7); height: 480px; }
+  .vx-flow > .dg { position: absolute; inset: 0; }
+  @media (max-width: 1023px) { .vx-flow { height: 420px; } }
+  @media (max-width: 639px) { .vx-flow { height: 360px; } }
+  .vx-slots { position: absolute; inset: 32px 28px; display: grid; gap: 14px; align-content: start; font-size: 13px; color: var(--ink); }
+  .vx-slot { display: grid; grid-template-columns: 112px 1fr 76px; align-items: center; gap: 12px; }
+  .vx-slot time { font: 500 13px var(--font-mono); color: var(--ink); white-space: nowrap; }
+  .vx-lane { position: relative; height: 30px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .vx-lane i { position: absolute; inset: 4px auto 4px 4px; border-radius: 6px; background: var(--accent); }
+  .vx-slot em { font: 500 13px var(--font-mono); font-style: normal; color: var(--ink); }
+  .vx-live { position: absolute; left: 24px; right: 24px; bottom: 32px; padding: 14px 18px; border-radius: 12px; background: #141414; color: #f1f1f1; display: grid; gap: 6px; }
+  .vx-live .vx-badge { margin: 0 0 2px; justify-self: start; background: #cc0000; }
+  .vx-live .vx-src { font-size: 13px; color: #c4c4c4; }
+  .vx-live .vx-tr { font-size: 17px; font-weight: 600; }
+  .vx-card { color: var(--ink); position: absolute; left: 28px; right: 28px; top: 32px; display: grid; gap: 10px; }
+  .vx-card strong { font: 600 24px var(--font-display); }
+  .vx-card p { margin: 0; font-size: 15px; }
+  .vx-grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .vx-grades span { font-size: 13px; font-weight: 600; padding: 6px 0; border-radius: 8px; border: 1px solid var(--line-strong, var(--line)); text-align: center; }
+  .vx-grades span small { display: block; font-weight: 500; font-size: 13px; }
+  @media (max-width: 639px) { .vx-slots { inset: 16px; gap: 8px; } .vx-slot { grid-template-columns: 100px 1fr 64px; gap: 8px; } .vx-card { left: 16px; right: 16px; top: 16px; gap: 6px; } .vx-grades span { padding: 4px 0; } }
+
+  @media (max-width: 639px) { .vx-wide { display: none; } }
+  .vx-keys { margin-top: var(--s-7); display: grid; gap: 12px; }
+  .vx-keys > div { display: flex; align-items: center; gap: 16px; font-size: 16px; }
+  .vx-keys > div > span:first-child { min-width: 148px; }
+  .vx-keys kbd { display: inline-block; min-width: 34px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line-strong, var(--line)); border-bottom-width: 3px; font: 500 14px var(--font-mono); text-align: center; background: var(--surface); }
+  /* ---- voices: the popup screenshot ---- */
+  #voices .frame { background: var(--g-alt, var(--surface)); }
+  #voices .frame img { position: absolute; left: 50%; top: 40px; width: 300px; transform: translateX(-50%); border-radius: 14px; box-shadow: 0 1px 0 rgba(0,0,0,.2); }
+  #voices .stats { margin-top: var(--s-8); }
+  @media (max-width: 639px) { #voices .frame { aspect-ratio: auto; height: 210px; } #voices .frame img { width: 170px; top: 20px; } #voices .stats { margin-top: var(--s-6); } }
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero split, nav nav-mega, close close-word, footer footer-dark, rhythm surface-pairs, buttons tonal, mark dots, grounds none
+     palette graphite-safety-orange (first two clashed: the product's own UI is near-black with a red accent), type urbanist
+     moments: counter-rolls in #voices (the four figures under the voice engines) -->
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="dots" aria-hidden="true"></span>Voxlate</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#product">Product <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">Watch</p>
+              <a href="#product">Transcript<span>Every line in two languages</span></a>
+              <a href="#features">Dubbing<span>A voice timed to each line</span></a>
+              <a href="#features">Live captions<span>Streams and video calls</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Learn</p>
+              <a href="#features">Word list<span>Review saved terms later</span></a>
+              <a href="#privacy">Local server<span>Runs on your computer</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#voices">
+              <div class="panel"><img class="frame__img" src="img/popup.png" alt="The Voxlate popup with the voice engine settings" style="object-position: 50% 30%"></div>
+              <span class="t-card">New in 2.2</span>
+              <span class="t-small muted">Dub videos in your own recorded voice</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#voices">Voices</a></div>
+      <div class="nav__item"><a class="nav__link" href="#privacy">Privacy</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="https://github.com/sefermavi4243-droid/voxlate">Source</a>
+      <a class="btn btn--primary" href="https://github.com/sefermavi4243-droid/voxlate/releases/latest">Download Voxlate</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Version 2.2, free under the MIT licence</p>
+        <h1 id="hero-h">Video translation and dubbing for Chrome</h1>
+        <p class="hero__lead">Voxlate turns a video's captions into subtitles in 42 languages and dubs each line in a voice fitted to the speaker's timing. The work runs on your own computer.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="https://github.com/sefermavi4243-droid/voxlate/releases/latest">Download Voxlate<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="https://github.com/sefermavi4243-droid/voxlate#quick-start">Read the setup guide</a></div>
+      </div>
+      <div class="hero__media span-6 start-7">
+        <div class="vx-player" role="img" aria-label="A video player showing a lecture slide with English captions and their Turkish translation under them, and the Voxlate menu with dubbing switched on">
+          <div class="vx-slide">
+            <svg viewBox="0 0 600 360" aria-hidden="true">
+              <path class="vx-axis" d="M40 320H570M40 320V30"/>
+              <path class="vx-curve" d="M60 60C160 300 280 330 330 330S500 250 560 90"/>
+              <path class="vx-trail" d="M118 168L176 238L232 286L288 318"/>
+              <circle class="vx-step" cx="118" cy="168" r="7"/><circle class="vx-step" cx="176" cy="238" r="7"/><circle class="vx-step" cx="232" cy="286" r="7"/><circle class="vx-step" cx="288" cy="318" r="9"/>
+              <text x="440" y="60">loss(w)</text>
+            </svg>
+          </div>
+          <div class="vx-menu" aria-hidden="true">
+            <b>Translation</b>
+            <div class="vx-row"><span>Target language</span><span class="vx-pill">Türkçe</span></div>
+            <div class="vx-row"><span>Subtitles</span><span class="vx-seg"><span>Off</span><span>Translated</span><span class="on">Bilingual</span></span></div>
+            <div class="vx-row"><span>Voice dubbing</span><span class="vx-toggle"></span></div>
+          </div>
+          <div class="vx-subs" aria-hidden="true">
+            <span class="vx-src">Each step moves the weights a little way downhill.</span>
+            <span class="vx-tr">Her adım ağırlıkları yokuş aşağı biraz daha ilerletir.</span>
+          </div>
+          <div class="vx-bar" aria-hidden="true"><div class="vx-track"><i></i></div><span class="vx-time">6:12 / 16:40</span><span class="vx-badge">Dubbing</span></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="product" aria-labelledby="product-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="product-h">The transcript, translated line by line</h2>
+        <p class="span-6 start-7">Open the transcript beside the video: each line in both languages, the one being spoken marked. Click a technical term for a short explanation and save it to your word list. <a class="link" href="#features">See the word list</a></p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="The Voxlate transcript: timed lines in English with Turkish under each, and the explanation of the term gradient with a Save word button">
+        <div class="app__pane app__pane--list">
+          <div class="vx-pane-head">Transcript <span class="vx-chip">Bilingual</span></div>
+          <ol class="vx-lines vx-fit">
+            <li><time>5:41</time><p>So far the network gives random answers.</p><p>Şimdiye kadar ağ rastgele cevaplar veriyor.</p></li>
+            <li><time>5:47</time><p>We need a single number that says how bad it is.</p><p>Ne kadar kötü olduğunu söyleyen tek bir sayıya ihtiyacımız var.</p></li>
+            <li><time>5:55</time><p>That number is the cost of the network.</p><p>Bu sayı ağın maliyetidir.</p></li>
+            <li class="is-now"><time>6:04</time><p>The <mark>gradient</mark> tells us which way is downhill.</p><p>Gradyan bize yokuş aşağının hangi yönde olduğunu söyler.</p></li>
+            <li><time>6:12</time><p>Each step moves the weights a little way downhill.</p><p>Her adım ağırlıkları yokuş aşağı biraz daha ilerletir.</p></li>
+            <li><time>6:20</time><p>Repeat this thousands of times and the cost falls.</p><p>Bunu binlerce kez tekrarlayın, maliyet düşer.</p></li>
+            <li><time>6:29</time><p>This process is called gradient descent.</p><p>Bu işleme gradyan inişi denir.</p></li>
+            <li><time>6:35</time><p>The step size is the learning rate.</p><p>Adım büyüklüğü öğrenme oranıdır.</p></li>
+            <li><time>6:42</time><p>Too large a step and you overshoot the valley.</p><p>Adım çok büyükse vadiyi aşarsınız.</p></li>
+          </ol>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="vx-pane-head">Term <span class="vx-chip">Machine learning</span></div>
+          <div class="vx-explain vx-fit">
+            <h4>gradient · gradyan</h4>
+            <p class="vx-def">The direction in which the cost rises fastest. Training steps the opposite way.</p>
+            <p class="vx-note">Each weight gets its own share of the gradient, so the network knows how much to change it.</p>
+            <p class="vx-ctx">“The gradient tells us which way is downhill.” · 6:04</p>
+            <div class="vx-actions"><span class="on">Save word</span><span>Copy</span></div>
+            <div class="vx-terms"><span>cost function · maliyet fonksiyonu</span><span>learning rate · öğrenme oranı</span><span>weights · ağırlıklar</span><span>backpropagation · geri yayılım</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Watch, listen and learn in your language. <span class="muted">Four tools in one extension.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Dubbing that fits each line’s slot</h3>
+            <p>A line that runs long is sped up a little, then shortened by the model, so the voice ends when the speaker does.</p>
+            <div class="panel panel--flush">
+              <div class="vx-slots" role="img" aria-label="Four dubbed lines, each bar ending inside its time slot, with the speed applied to each">
+                <div class="vx-slot"><time>6:04 · 3.8 s</time><span class="vx-lane"><i style="width: 82%"></i></span><em>1.00×</em></div>
+                <div class="vx-slot"><time>6:12 · 4.7 s</time><span class="vx-lane"><i style="width: 94%"></i></span><em>1.12×</em></div>
+                <div class="vx-slot"><time>6:20 · 3.1 s</time><span class="vx-lane"><i style="width: 90%"></i></span><em>1.25×</em></div>
+                <div class="vx-slot"><time>6:29 · 2.6 s</time><span class="vx-lane"><i style="width: 76%"></i></span><em>shortened</em></div>
+              </div>
+            </div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Voxlate captions live streams and calls</h3>
+            <p>Start it from the popup on any tab with sound. A translated line appears about a second after the words are spoken.</p>
+            <div class="panel panel--flush">
+              <div class="vx-live" role="img" aria-label="The live caption bar: an English line and its Turkish translation">
+                <span class="vx-badge">LIVE</span>
+                <span class="vx-src">This, this and this are also recognisable as threes.</span>
+                <span class="vx-tr">Bu, bu ve bu da üç olarak tanınabilir.</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>A word list with flashcards</h3>
+          <p>Terms you save come back on a spaced schedule. Export the list to Anki as a CSV file.</p>
+          <div class="panel panel--flush">
+            <div class="vx-card" role="img" aria-label="A flashcard for the word gradient with four grade buttons and their next review times">
+              <strong>gradient</strong>
+              <p>gradyan · the direction in which the cost rises fastest</p>
+              <div class="vx-grades"><span>Again<small>10 min</small></span><span>Hard<small>12 h</small></span><span>Good<small>1 day</small></span><span>Easy<small>4 days</small></span></div>
+            </div>
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Captions from most video sites</h3>
+          <p>YouTube, Vimeo, Coursera and other players with captions; videos without them are transcribed by Whisper.</p>
+          <div class="panel panel--flush">
+            <div class="dg" data-diagram='{"layout":"hub","motion":{"pulse":"none"},"alt":"Voxlate reads videos on YouTube, Vimeo, Coursera, Khan Academy and Twitch","center":{"label":"Voxlate","icon":"ui:captions"},"spokes":[{"label":"YouTube","icon":"youtube"},{"label":"Vimeo","icon":"vimeo"},{"label":"Coursera","icon":"coursera"},{"label":"Khan Academy","icon":"khan_academy"},{"label":"Twitch","icon":"twitch"}]}'></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="voices" aria-labelledby="voices-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-5">
+          <h2 id="voices-h">Three voice engines for dubbing</h2>
+          <p class="t-lead">Edge voices work on any computer. Chatterbox runs on an NVIDIA card and can speak in a voice you record in ten seconds. ElevenLabs uses your own account.</p>
+          <a class="link" href="https://github.com/sefermavi4243-droid/voxlate#voices">Compare the voices</a>
+        </div>
+        <div class="frame frame--split span-6 start-7">
+          <img src="img/popup.png" alt="The Voxlate popup: voice engine set to Chatterbox, voice source set to a custom voice" loading="lazy">
+        </div>
+      </div>
+      <div class="stats" data-moment="counter-rolls">
+        <div><p class="t-stat">42</p><p class="t-small muted">languages for subtitles</p></div>
+        <div><p class="t-stat">23</p><p class="t-small muted">languages for voice cloning</p></div>
+        <div><p class="t-stat">10 s</p><p class="t-small muted">of speech to clone a voice</p></div>
+        <div><p class="t-stat">1.3×</p><p class="t-small muted">fastest speed-up of a cloned line</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="privacy" aria-labelledby="privacy-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="privacy-h">Translation runs on a local server</h2>
+        <p class="span-6 start-7">The extension talks only to a server at 127.0.0.1. Whisper, Ollama and Chatterbox run there with no account. The quick Google draft, Edge voices, Claude and ElevenLabs send text to those services when you choose them.</p>
+      </div>
+      <div class="vx-flow">
+        <div class="dg" data-dg-still data-diagram='{"layout":"lanes","motion":{"pulse":"none"},"alt":"The extension sends a video to the local server, which runs speech to text, translation and voice in parallel and returns subtitles and dubbing","curve":"curve","input":{"label":"Extension","icon":"chrome","meta":"any tab"},"core":{"label":"Local server","icon":"ui:cpu","meta":"127.0.0.1"},"lanes":[{"label":"Whisper","icon":"ui:captions","meta":"speech to text"},{"label":"Translation","icon":"ui:globe","meta":"42 languages"},{"label":"Voice","icon":"ui:mic","meta":"3 engines"}],"output":{"label":"Dubbing","icon":"ui:film","done":true}}'></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="questions" aria-labelledby="questions-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="questions-h">Questions</h2>
+          <p class="muted">Something missing here? Open an issue on GitHub.</p>
+          <a class="link" href="https://github.com/sefermavi4243-droid/voxlate/issues">Ask on GitHub</a>
+          <div class="vx-keys" role="img" aria-label="Keyboard shortcuts: Shift and T translates the video, Shift and D turns dubbing on and off">
+            <div><span><kbd>Shift</kbd> + <kbd>T</kbd></span><span>Translate this video</span></div>
+            <div><span><kbd>Shift</kbd> + <kbd>D</kbd></span><span>Dubbing on or off</span></div>
+          </div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Does Voxlate cost anything?</h3><p>No. It is open source under the MIT licence. Only Claude and ElevenLabs, if you turn them on, bill your own account.</p></div>
+          <div class="faq__item"><h3>What does Voxlate need to run?</h3><p>Windows, Chrome, Python 3.11 or newer and ffmpeg. Voice cloning and fast Whisper need an NVIDIA graphics card.</p></div>
+          <div class="faq__item"><h3>Is it in the Chrome Web Store?</h3><p>Not yet. Load the extension folder from chrome://extensions with developer mode on; the setup guide shows each step.</p></div>
+          <div class="faq__item vx-wide"><h3>Can Voxlate dub in my own voice?</h3><p>Yes. Record ten seconds on the voice page and Chatterbox dubs in it. Use only your own voice or one you have permission for.</p></div>
+          <div class="faq__item"><h3>Does it start when a video opens?</h3><p>No. Press the translate button in the player or Shift+T. Shift+D turns dubbing on and off.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse g2m" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div><h2 id="close-h">Translate your next video</h2><p class="t-lead">Free and open source. Setup takes about ten minutes.</p></div>
+        <a class="btn btn--primary" href="https://github.com/sefermavi4243-droid/voxlate/releases/latest">Download Voxlate<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">Voxlate</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <p class="footer__lede">Subtitles and dubbing for videos in 42 languages.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#product">Transcript</a></li><li><a href="#features">Tools</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Voices</h3><ul><li><a href="#voices">Engines</a></li><li><a href="https://github.com/sefermavi4243-droid/voxlate#voices">Voice guide</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Privacy</h3><ul><li><a href="#privacy">Local server</a></li><li><a href="privacy.html">Privacy policy</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Project</h3><ul><li><a href="https://github.com/sefermavi4243-droid/voxlate">Source code</a></li><li><a href="https://github.com/sefermavi4243-droid/voxlate/blob/main/CHANGELOG.md">Changelog</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Voxlate contributors</span>
+        <div class="socials"></div>
+        <span class="t-small">Product names and logos are trademarks of their owners</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+<script>
+  // The transcript window shows only the rows that fit whole in each pane at the current size.
+  (() => {
+    const fit = () => document.querySelectorAll(".vx-fit").forEach((list) => {
+      const pane = list.closest(".app__pane");
+      for (const el of list.children) el.hidden = false;
+      const limit = pane.getBoundingClientRect().bottom - 12;
+      for (const el of list.children) if (el.getBoundingClientRect().bottom > limit) el.hidden = true;
+    });
+    addEventListener("load", fit);
+    addEventListener("resize", fit);
+    fit();
+  })();
+</script>
+</body>
+</html>

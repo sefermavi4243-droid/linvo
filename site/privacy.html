@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxlate privacy policy</title>
+<meta name="description" content="What the Voxlate extension and its local server store, and which services receive text when you turn them on.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#18191b">
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400..700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #18191b; --ink: #eff0f1; --muted: #9c9ea3; --line: rgba(239,240,241,.14); --accent: #ff4a1f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.7 "Urbanist", system-ui, sans-serif; }
+  main { width: min(100% - 48px, 720px); margin: 0 auto; padding: 96px 0 120px; }
+  h1 { font-size: clamp(34px, 3vw + 20px, 52px); font-weight: 500; letter-spacing: -.03em; line-height: 1.1; margin: 0 0 16px; }
+  h2 { font-size: 24px; font-weight: 500; margin: 48px 0 8px; }
+  p, li { color: var(--ink); max-width: 62ch; }
+  .muted { color: var(--muted); }
+  a { color: var(--ink); text-underline-offset: 4px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="index.html">Voxlate</a></p>
+  <h1>Privacy policy</h1>
+  <p class="muted">Last updated 25 December 2026. Applies to the Voxlate Chrome extension and its local server.</p>
+
+  <h2>What Voxlate collects</h2>
+  <p>Nothing is sent to the Voxlate project. There are no accounts, analytics, ads or tracking.</p>
+
+  <h2>What stays on your computer</h2>
+  <ul>
+    <li>Settings are kept in Chrome's storage and synced by Chrome if you use Chrome sync.</li>
+    <li>Saved words are kept in Chrome's local storage on this computer.</li>
+    <li>The local server at 127.0.0.1 keeps captions, translations, audio clips and your recorded voice in its own cache folder. Delete the folder to remove them.</li>
+    <li>API keys you enter are written only to the server's <code>.env</code> file on this computer.</li>
+  </ul>
+
+  <h2>What goes to other services</h2>
+  <p>To read and translate a video, the local server contacts these services. Each receives only what it needs:</p>
+  <ul>
+    <li><strong>YouTube and other video sites:</strong> captions and, when there are none, the audio, fetched by the server.</li>
+    <li><strong>Google Translate:</strong> caption text for the quick first translation.</li>
+    <li><strong>Microsoft Edge voices:</strong> translated lines, when Edge is the voice engine.</li>
+    <li><strong>Anthropic (Claude):</strong> caption text, only if you enter a Claude key and choose it.</li>
+    <li><strong>ElevenLabs:</strong> translated lines, only if you enter an ElevenLabs key and choose it.</li>
+  </ul>
+  <p>Whisper, Ollama and Chatterbox run on your computer and send nothing out.</p>
+
+  <h2>Live translation</h2>
+  <p>When you start live translation, the tab's sound is streamed to the local server only. It stops when you press stop or close the tab.</p>
+
+  <h2>Questions</h2>
+  <p>Open an issue at <a href="https://github.com/sefermavi4243-droid/voxlate/issues">the project's GitHub page</a>.</p>
+</main>
+</body>
+</html>
