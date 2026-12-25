@@ -618,6 +618,10 @@
   // Each subtitle gets TTS audio fitted to its slot. Playback is slaved to the video clock: audio
   // starts when its sentence starts, joins mid-sentence at the right offset after a seek, follows
   // pause / play / speed changes, and is nudged back if it drifts more than 0.25 s.
+  // A line that runs a little long may finish over the start of the next one (up to SPILL s), and
+  // the next line then starts from its beginning, slightly late, instead of being sped up or cut.
+  const MAX_FIT = 1.06; // extra speed the browser may add; the server already fitted the line
+  const SPILL = 1.2;
   const dub = { cache: new Map(), cur: null, savedVolume: null, voice: null };
 
   // A voice that can speak the target language: the chosen one if it matches, else the first native one.
@@ -648,7 +652,7 @@
     if (!c) {
       c = { ready: false, url: null, dur: 0, clone };
       const q = `/dub?text=${encodeURIComponent(text)}&voice=${encodeURIComponent(voice)}&rate=${S.ttsRate}&slot=${slot.toFixed(2)}` +
-        `&key=${encodeURIComponent(st.key)}&model=${encodeURIComponent(S.model)}&engine=${engine}` +
+        `&key=${encodeURIComponent(st.key)}&model=${encodeURIComponent(S.model)}&engine=${engine}&t=${(st.video ? st.video.currentTime : 0).toFixed(1)}` +
         (eleven ? `&xmodel=${encodeURIComponent(S.elevenModel)}&edge_voice=${encodeURIComponent(dub.voice)}` : "") +
         (clone ? `&ref=${S.cloneRef}` : "");
       c.promise = api(q, { binary: true })
@@ -688,15 +692,21 @@
     }
     const time = v.currentTime;
     const i = lastStarted(time);
-    // Prefetch the next lines; GPU voice cloning gets a shorter queue so it does not run nonstop.
-    const ahead = S.voiceEngine === "clone" ? 3 : 6;
-    for (let k = Math.max(0, i); k <= i + ahead; k++) clipFor(k);
+    // Prefetch the lines due in the next stretch of video, nearest first. GPU voice cloning makes
+    // one line at a time, so it looks less far ahead.
+    const clone = S.voiceEngine === "clone";
+    const horizon = time + (clone ? 20 : 35) * Math.max(1, v.playbackRate);
+    const most = clone ? 6 : 12;
+    for (let k = Math.max(0, i), n = 0; k < st.sentences.length && n <= most; k++, n++) {
+      if (k > i + 1 && st.sentences[k].start > horizon) break;
+      clipFor(k);
+    }
 
     const cur = dub.cur;
     if (cur && cur.i !== i && i >= 0 && time - st.sentences[i].start < slotOf(i)) {
-      // A new sentence began: let the old one finish only if it is about to end anyway.
+      // A new sentence began: let the old one finish if it ends within SPILL seconds.
       const left = (cur.audio.duration - cur.audio.currentTime) / (cur.audio.playbackRate || 1);
-      if (!(left < 0.35 && !cur.audio.ended)) stopDub();
+      if (!(left < SPILL && !cur.audio.ended)) stopDub();
     }
     if (dub.cur) {
       const a = dub.cur.audio, s = st.sentences[dub.cur.i];
@@ -704,7 +714,7 @@
       a.playbackRate = dub.cur.fit * v.playbackRate;
       if (v.paused) { if (!a.paused) a.pause(); return; }
       if (dub.cur.i === i) {
-        const expected = (time - s.start) * dub.cur.fit;
+        const expected = (time - s.start - dub.cur.late) * dub.cur.fit;
         if (expected < a.duration && Math.abs(a.currentTime - expected) > 0.25) a.currentTime = expected;
       }
       if (a.paused) a.play().catch(() => {});
@@ -717,15 +727,19 @@
     const slot = slotOf(i);
     // The server already fitted the line (faster TTS / trimmed + atempo / shortened text); the
     // browser absorbs what is left, pitch preserved.
-    const fit = Math.min(c.clone ? 1.2 : 1.25, Math.max(1, c.dur / slot));
-    const offset = (time - s.start) * fit;
+    const fit = Math.min(MAX_FIT, Math.max(1, c.dur / slot));
+    // Up to SPILL s late (previous line still finishing, or the clip just arrived): start from the
+    // beginning. Later than that (a seek, a slow clip): join the line where the speaker is.
+    const lag = time - s.start;
+    const late = Math.min(Math.max(0, lag), SPILL);
+    const offset = (lag - late) * fit;
     if (offset > c.dur - 0.4) return; // too late for this line, wait for the next one
     const a = new Audio(c.url);
     a.preservesPitch = true;
     a.playbackRate = fit * v.playbackRate;
     a.currentTime = Math.max(0, offset);
     a.play().catch(() => {});
-    dub.cur = { i, audio: a, fit };
+    dub.cur = { i, audio: a, fit, late };
   }
 
   function applyDuck() {
