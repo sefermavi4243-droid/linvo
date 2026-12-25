@@ -1,0 +1,17 @@
+[project]
+name = "voxlate-backend"
+version = "2.2.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["vendor", "cache", ".venv-voice"]
+
+[tool.ruff.lint]
+# Real bugs and import hygiene; style is left to the code's existing conventions.
+select = ["F", "E9", "B", "I", "UP", "ASYNC"]
+ignore = ["B008", "B905"]  # FastAPI Depends() defaults; zip() pads on purpose in places
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
