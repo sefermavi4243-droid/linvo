@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import edge_tts
@@ -27,8 +28,9 @@ import translator
 from transcript import get_fragments, get_fragments_url
 
 ROOT = Path(__file__).parent
-ENV_FILE = ROOT / ".env"
-CACHE = ROOT / "cache"
+# Overridable so tests (and portable installs) never touch the real key file or cache.
+ENV_FILE = Path(os.environ.get("YTT_ENV_FILE", ROOT / ".env"))
+CACHE = Path(os.environ.get("YTT_CACHE_DIR", ROOT / "cache"))
 (CACHE / "translations").mkdir(parents=True, exist_ok=True)
 load_dotenv(ENV_FILE)
 
@@ -50,12 +52,11 @@ def lower_priority() -> None:
 
 
 lower_priority()
-app = FastAPI(title="Voxlate")
 IDLE_UNLOAD_S = float(os.environ.get("YTT_IDLE_UNLOAD", "180"))
 
 
-@app.on_event("startup")
-async def _start_idle_sweeper():
+@asynccontextmanager
+async def lifespan(_app):
     """Every 30 s: drop Whisper from the GPU once it has been unused for IDLE_UNLOAD_S."""
     import transcript
 
@@ -64,7 +65,13 @@ async def _start_idle_sweeper():
             await asyncio.sleep(30)
             transcript.release_whisper_if_idle(IDLE_UNLOAD_S)
 
-    asyncio.create_task(loop())
+    sweeper = asyncio.create_task(loop())
+    yield
+    sweeper.cancel()
+
+
+app = FastAPI(title="Voxlate", lifespan=lifespan)
+
 # Only the extension may call us. The custom header forces a CORS preflight, so ordinary web pages
 # cannot trigger paid translation jobs on this local server.
 app.add_middleware(
@@ -654,7 +661,7 @@ async def voice_ref_upload(request: Request):
         src = Path(tmp) / "in"
         src.write_bytes(data)
         out = Path(tmp) / "out.wav"
-        p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af",
+        p = await asyncio.to_thread(subprocess.run, ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-af",
                             "silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.4:stop_threshold=-45dB:stop_silence=0.2,"
                             "loudnorm=I=-20:TP=-2", "-t", "12", "-ac", "1", "-ar", "24000", str(out)],
                            capture_output=True)
@@ -944,7 +951,7 @@ async def get_config():
 @app.post("/config", dependencies=[Depends(require_ext_header)])
 async def set_config(body: ConfigBody):
     """Keys are written only to backend/.env on this computer."""
-    ENV_FILE.touch(exist_ok=True)
+    ENV_FILE.touch(exist_ok=True)  # noqa: ASYNC240 - a one-off tiny file operation
     if body.api_key.strip():
         key = body.api_key.strip()
         if not key.startswith("sk-ant-"):
@@ -977,7 +984,7 @@ async def models():
             if any(x in fam.lower() for x in ("bert", "bge", "embed", "nomic")):
                 continue
             local.append({"id": "ollama:" + m["name"], "size_gb": round(m.get("size", 0) / 1e9, 1)})
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
         err = "Ollama kapalı"
     return {"local": local, "ollama_error": err}
 

@@ -6,8 +6,8 @@ then local Whisper transcription (faster-whisper, GPU if available).
 from __future__ import annotations
 
 import json
-import time
 import re
+import time
 import urllib.request
 from pathlib import Path
 
@@ -307,6 +307,7 @@ def get_fragments_url(url: str, cache_dir: Path, progress=None, force_whisper: b
     """Captions for a video on any site yt-dlp supports (Vimeo, Coursera, X, TED, ...): subtitles if the
     site has them, otherwise the audio is transcribed with Whisper."""
     import hashlib
+
     import yt_dlp
 
     key = hashlib.sha1(url.encode()).hexdigest()[:16]
