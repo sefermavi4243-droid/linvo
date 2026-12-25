@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to Voxlate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the project uses [Semantic Versioning](https://semver.org/).
+
+## [2.2.0] - 2026-12-25
+
+### Added
+- Custom dubbing voice: record 10 seconds or upload a file on the new voice page; Chatterbox speaks in that voice with no accent.
+- Voice source choice for Chatterbox: the video's speaker or your custom voice.
+- ElevenLabs credits left are shown in the popup.
+- Test suites: pytest for the backend (API, voice upload, clone fitting, live captions, text helpers) and `node --test` for the extension (i18n coverage, manifest, spaced repetition).
+- GitHub Actions CI: lint and tests on every push and pull request.
+
+### Changed
+- Translation and dubbing never start on their own; start them from the player button or `Shift+T`. Earlier auto-start settings are switched off once.
+- Backend, voice server and Ollama run at below-normal CPU priority.
+- Ollama frees the GPU 2 minutes after the last request; Whisper and Chatterbox unload after 3 idle minutes (`YTT_IDLE_UNLOAD`).
+- Only one local model is loaded on the GPU at a time; idle Ollama models are unloaded before voice cloning.
+- Cache and key-file locations can be overridden with `YTT_CACHE_DIR` and `YTT_ENV_FILE`.
+
+### Fixed
+- The PC stuttering while dubbing: models no longer pile up in an 8 GB GPU.
+- Voice upload no longer blocks the server while ffmpeg runs.
+- A re-recorded custom voice is picked up without restarting the voice server.
+- Extension functions named `stop`, `status` and `when` no longer shadow browser globals.
+
+## [2.1.0] - 2026-12-24
+
+### Added
+- Live translation of any tab's audio (streams, meetings) with a caption bar on the page.
+- Vocabulary notebook with spaced-repetition review and Anki CSV export.
+- ElevenLabs voice engine with slot fitting, cached lines and Edge fallback.
+- English README with banner, screenshots and architecture diagram.
+
+### Changed
+- Renamed to Voxlate.
+- Cloned lines fit their slot: pauses trimmed, tempo raised up to 1.3x, then a shorter line from the model.
+
+### Fixed
+- English uppercase labels were Turkish-cased in the popup.
+- LIVE badge contrast now meets WCAG AA.
+
+## [2.0.0] - 2026-12-24
+
+First public release.
+
+[2.2.0]: https://github.com/sefermavi4243-droid/voxlate/compare/v2.0.0...v2.2.0
+[2.0.0]: https://github.com/sefermavi4243-droid/voxlate/releases/tag/v2.0.0
