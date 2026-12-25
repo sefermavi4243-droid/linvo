@@ -409,15 +409,20 @@ Explain the word/term "{term}" as used in this sentence, in Turkish, for an engi
 
 
 async def condense_for_dub(model: str, source: str, translation: str, ratio: float) -> str:
-    """A shorter Turkish line for dubbing, when the spoken translation overruns its time slot."""
-    keep = max(35, min(85, int(100 / ratio)))
-    user = f"""Original: "{source}"
-Turkish dubbing line: "{translation}"
+    """A shorter Turkish line for dubbing, when the spoken translation overruns its time slot.
 
-The Turkish line is too long to speak in the time the original takes. Rewrite it in natural spoken Turkish using about {keep}% of its length. Keep the meaning, numbers and technical terms; drop filler and repetition. Reply with the new line only, no quotes."""
-    text = await _chat(model, "low", user, max_tokens=1000, num_ctx=2048,
-                       system="You write tight, natural Turkish dubbing lines.")
-    return text.strip().strip('"').strip() or translation
+    The limit is given in words: small local models ignore percentages but keep a word count.
+    A rewrite that is not clearly shorter is dropped (the original line is returned)."""
+    words = len(translation.split())
+    budget = max(2, int(words / max(ratio, 1.1)))
+    user = f"""Original: "{source}"
+Turkish dubbing line ({words} words): "{translation}"
+
+This line is spoken over the original and is too long. Rewrite it in natural spoken Turkish in at most {budget} words. Keep the core meaning, numbers and technical terms; drop filler, repetition and side details. Reply with the new line only, no quotes."""
+    text = await _chat(model, "low", user, max_tokens=300, num_ctx=2048,
+                       system="You write tight, natural Turkish dubbing lines. You always meet the word limit.")
+    text = text.strip().strip('"').strip()
+    return text if text and len(text) <= len(translation) * 0.92 else translation
 
 
 # ---------------------------------------------------------------- local pipeline
