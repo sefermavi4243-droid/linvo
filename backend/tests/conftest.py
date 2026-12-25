@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_TMP = Path(tempfile.mkdtemp(prefix="voxlate-test-"))
+_TMP = Path(tempfile.mkdtemp(prefix="linvo-test-"))
 os.environ["YTT_CACHE_DIR"] = str(_TMP / "cache")
 os.environ["YTT_ENV_FILE"] = str(_TMP / ".env")
 os.environ.pop("ANTHROPIC_API_KEY", None)

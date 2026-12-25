@@ -1,7 +1,14 @@
 # Changelog
 
-All notable changes to Voxlate. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+All notable changes to Linvo. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
+
+## [2.3.0] - 2026-12-25
+
+### Changed
+- Renamed from Voxlate to Linvo: extension name, interface, server, header (`X-Linvo`), repository and website.
+- New landing page and privacy policy at https://sefermavi4243-droid.github.io/linvo/.
+- README images render over our own sample slide instead of third-party video frames; demo GIF recorded on a public-domain NASA video.
 
 ## [2.2.0] - 2026-12-25
 
@@ -45,5 +52,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 First public release.
 
-[2.2.0]: https://github.com/sefermavi4243-droid/voxlate/compare/v2.0.0...v2.2.0
-[2.0.0]: https://github.com/sefermavi4243-droid/voxlate/releases/tag/v2.0.0
+[2.3.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.0.0...v2.2.0
+[2.0.0]: https://github.com/sefermavi4243-droid/linvo/releases/tag/v2.0.0

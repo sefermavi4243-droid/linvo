@@ -14,6 +14,6 @@ powershell -NoProfile -Command "try { Invoke-RestMethod http://127.0.0.1:11434/a
 rem Below-normal CPU priority for Ollama too (its model runners inherit it), so games and the desktop come first.
 powershell -NoProfile -Command "Start-Sleep 1; Get-Process ollama*,llama-server -ErrorAction SilentlyContinue | %% { try { $_.PriorityClass = 'BelowNormal' } catch {} }"
 rem Optional voice-cloning server (installed by setup-voice.bat) on 127.0.0.1:8766.
-if exist .venv-voice\Scripts\python.exe start "Voxlate voice" /min .venv-voice\Scripts\python.exe voice_server.py
-echo Voxlate backend: http://127.0.0.1:8765  (close this window to stop)
+if exist .venv-voice\Scripts\python.exe start "Linvo voice" /min .venv-voice\Scripts\python.exe voice_server.py
+echo Linvo backend: http://127.0.0.1:8765  (close this window to stop)
 .venv\Scripts\python.exe app.py

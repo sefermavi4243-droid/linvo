@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Voxlate: instant bilingual subtitles and voice dubbing for videos on any website" width="100%">
+  <img src="docs/assets/banner.png" alt="Linvo: instant bilingual subtitles and voice dubbing for videos on any website" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/sefermavi4243-droid/voxlate/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sefermavi4243-droid/voxlate/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/sefermavi4243-droid/linvo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/sefermavi4243-droid/linvo/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Chrome MV3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
@@ -13,12 +13,12 @@
 
 <p align="center">
   <b>Watch any video in your language.</b><br>
-  Voxlate is a Chrome extension with a small local server. It adds instant bilingual subtitles and frame-synced voice dubbing<br>
+  Linvo is a Chrome extension with a small local server. It adds instant bilingual subtitles and frame-synced voice dubbing<br>
   to videos on YouTube, TED, Coursera and any other HTML5 player. It can even dub in the speaker's own voice.
 </p>
 
 <p align="center">
-  <a href="https://sefermavi4243-droid.github.io/voxlate/">Website</a> ·
+  <a href="https://sefermavi4243-droid.github.io/linvo/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -27,15 +27,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Voxlate on YouTube: English captions with Turkish translations under them, dubbing switched on from the player menu" width="88%"><br>
-  <sub>Recorded on <a href="https://www.youtube.com/watch?v=_T8cn2J13-4">How We Are Going to the Moon</a>, a NASA video in the public domain. NASA does not endorse Voxlate.</sub>
+  <img src="docs/assets/demo.gif" alt="Linvo on YouTube: English captions with Turkish translations under them, dubbing switched on from the player menu" width="88%"><br>
+  <sub>Recorded on <a href="https://www.youtube.com/watch?v=_T8cn2J13-4">How We Are Going to the Moon</a>, a NASA video in the public domain. NASA does not endorse Linvo.</sub>
 </p>
 
 ---
 
-## Why Voxlate
+## Why Linvo
 
-Most video translators either need a subscription, send everything to a cloud service, or produce subtitles that drift away from the speech. Voxlate was built for watching technical talks, lectures and AI research videos in another language:
+Most video translators either need a subscription, send everything to a cloud service, or produce subtitles that drift away from the speech. Linvo was built for watching technical talks, lectures and AI research videos in another language:
 
 - **Fast.** The whole video is translated in a few seconds. Subtitles are on screen before the first sentence ends.
 - **In sync.** Sentence timing comes from real per-word timestamps, not guesses. Dubbing is locked to the video clock and follows pause, seek and playback speed.
@@ -45,7 +45,7 @@ Most video translators either need a subscription, send everything to a cloud se
 
 <table>
 <tr>
-<td width="62%"><img src="docs/assets/player-menu.png" alt="Voxlate menu inside the video player with bilingual English and Japanese subtitles"></td>
+<td width="62%"><img src="docs/assets/player-menu.png" alt="Linvo menu inside the video player with bilingual English and Japanese subtitles"></td>
 <td>
 
 **In the player**
@@ -79,7 +79,7 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
 - **Interface** in English and Turkish
 
 </td>
-<td width="38%"><img src="docs/assets/popup.png" alt="Voxlate settings popup"></td>
+<td width="38%"><img src="docs/assets/popup.png" alt="Linvo settings popup"></td>
 </tr>
 </table>
 
@@ -87,17 +87,17 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
 
 <p align="center"><img src="docs/assets/live.png" alt="Live captions bar translating a tab's audio from English to Turkish" width="88%"></p>
 
-Translate a live stream, a meeting or any tab that plays audio. Click **Translate this tab** in the popup. Voxlate captures the tab's sound, keeps it audible, and streams it to the local server. Whisper transcribes each sentence when the speaker pauses, with a partial line about every 2 seconds while they are still talking.
+Translate a live stream, a meeting or any tab that plays audio. Click **Translate this tab** in the popup. Linvo captures the tab's sound, keeps it audible, and streams it to the local server. Whisper transcribes each sentence when the speaker pauses, with a partial line about every 2 seconds while they are still talking.
 
 ### Vocabulary notebook
 
 <p align="center"><img src="docs/assets/review.png" alt="Flashcard review page with spaced-repetition grading" width="72%"></p>
 
-Click a word in the subtitles, then **Save word**. Voxlate keeps the word, its explanation, the sentence, the translation and a link back to the moment in the video. Review with spaced-repetition flashcards (keyboard: `Space`, `1`–`4`) or export everything to Anki as CSV.
+Click a word in the subtitles, then **Save word**. Linvo keeps the word, its explanation, the sentence, the translation and a link back to the moment in the video. Review with spaced-repetition flashcards (keyboard: `Space`, `1`–`4`) or export everything to Anki as CSV.
 
 ### Dubbing that fits
 
-Translated speech is often 30–70 % longer than the original. Voxlate fits every line to its time slot in steps:
+Translated speech is often 30–70 % longer than the original. Linvo fits every line to its time slot in steps:
 
 1. Neural voices are re-synthesised faster. Cloned voices get padding and long pauses trimmed, then a pitch-preserving speed-up of up to 1.3×.
 2. If a line still overruns, the translation model writes a shorter version of it and that is spoken instead.
@@ -105,7 +105,7 @@ Translated speech is often 30–70 % longer than the original. Voxlate fits ever
 
 ### Caption sources
 
-Voxlate picks the best source available for each video, in this order:
+Linvo picks the best source available for each video, in this order:
 
 1. **Text tracks** already on the page (HTML5 `<track>`, site players)
 2. **yt-dlp** for 1000+ sites, with word-level timestamps from YouTube auto-captions
@@ -127,8 +127,8 @@ Voxlate picks the best source available for each video, in this order:
 **Optional:** [Ollama](https://ollama.com/download) for local refinement, an NVIDIA GPU for Whisper and voice cloning, and ffmpeg (`winget install Gyan.FFmpeg`).
 
 ```bash
-git clone https://github.com/sefermavi4243-droid/voxlate.git
-cd voxlate\backend
+git clone https://github.com/sefermavi4243-droid/linvo.git
+cd linvo\backend
 setup.bat          # one-time install
 setup-voice.bat    # optional: speaker-voice dubbing (~5 GB, NVIDIA GPU)
 start.bat          # starts the server on 127.0.0.1:8765
@@ -150,7 +150,7 @@ Then load the extension:
 
 ## Privacy
 
-- **Local server.** The server listens on `127.0.0.1` only. Requests need the `X-Voxlate` header, and CORS allows only `chrome-extension://` origins.
+- **Local server.** The server listens on `127.0.0.1` only. Requests need the `X-Linvo` header, and CORS allows only `chrome-extension://` origins.
 - **Starts on request.** The extension sends nothing until you start a translation. YouTube auto-start can be turned off.
 - **Google Translate.** Caption text is sent for the instant draft.
 - **Anthropic.** Caption text is sent only if you select a Claude model.
@@ -159,7 +159,7 @@ Then load the extension:
 - **Voice cloning, Whisper and live audio.** All run on your machine. Tab audio is captured only after you click **Translate this tab** and stops when you click **Stop** or close the tab.
 - **Vocabulary.** Saved words stay in the browser's local extension storage.
 
-The full policy: [sefermavi4243-droid.github.io/voxlate/privacy.html](https://sefermavi4243-droid.github.io/voxlate/privacy.html).
+The full policy: [sefermavi4243-droid.github.io/linvo/privacy.html](https://sefermavi4243-droid.github.io/linvo/privacy.html).
 
 ## Known limitations
 
@@ -203,7 +203,7 @@ CI runs both on every push. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Türkçe
 
-**Voxlate**, her sitedeki videoları kendi dilinde izlemen için bir Chrome eklentisi ve yerel sunucudur.
+**Linvo**, her sitedeki videoları kendi dilinde izlemen için bir Chrome eklentisi ve yerel sunucudur.
 
 - **42 dilde anında çift dilli altyazı:** videonun tamamı birkaç saniyede çevrilir.
 - **Videoyla senkron dublaj:** ücretsiz Edge sesleri, konuşmacının kendi sesi (Chatterbox, yerel GPU) ya da kendi anahtarınla ElevenLabs.

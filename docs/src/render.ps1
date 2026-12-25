@@ -4,7 +4,7 @@ $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:Pro
             "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $src = $PSScriptRoot
 $out = Join-Path (Split-Path $src) "assets"
-$profileDir = Join-Path $env:TEMP "voxlate-render-profile"
+$profileDir = Join-Path $env:TEMP "linvo-render-profile"
 $shots = @(
   @{ page = "frame.html";        file = "_frame.png";       w = 1456; h = 818 },
   @{ page = "menu.html";         file = "player-menu.png";  w = 1456; h = 818 },

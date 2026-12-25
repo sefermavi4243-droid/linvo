@@ -1,6 +1,6 @@
 {
-  "name": "voxlate",
-  "version": "2.2.0",
+  "name": "linvo",
+  "version": "2.3.0",
   "private": true,
   "description": "Translate and dub videos on any site, locally.",
   "license": "MIT",

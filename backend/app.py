@@ -1,4 +1,4 @@
-"""Voxlate backend: captions -> instant draft + local/Claude translation -> subtitles, dubbing, summary.
+"""Linvo backend: captions -> instant draft + local/Claude translation -> subtitles, dubbing, summary.
 
 Run:  .venv\\Scripts\\python app.py   (listens on 127.0.0.1:8765)
 """
@@ -70,7 +70,7 @@ async def lifespan(_app):
     sweeper.cancel()
 
 
-app = FastAPI(title="Voxlate", lifespan=lifespan)
+app = FastAPI(title="Linvo", lifespan=lifespan)
 
 # Only the extension may call us. The custom header forces a CORS preflight, so ordinary web pages
 # cannot trigger paid translation jobs on this local server.
@@ -82,9 +82,9 @@ app.add_middleware(
 )
 
 
-def require_ext_header(x_voxlate: str | None = Header(default=None)):
-    if x_voxlate != "1":
-        raise HTTPException(403, "missing X-Voxlate header")
+def require_ext_header(x_linvo: str | None = Header(default=None)):
+    if x_linvo != "1":
+        raise HTTPException(403, "missing X-Linvo header")
 
 
 # ---------------------------------------------------------------- jobs

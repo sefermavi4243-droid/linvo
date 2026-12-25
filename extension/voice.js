@@ -14,11 +14,11 @@ function showStatus(msg, kind = "") {
 
 async function loadCurrent() {
   try {
-    const info = await (await fetch(API + "/voice/ref", { headers: { "X-Voxlate": "1" } })).json();
+    const info = await (await fetch(API + "/voice/ref", { headers: { "X-Linvo": "1" } })).json();
     $("none").hidden = info.exists;
     $("current").hidden = !info.exists;
     if (info.exists) {
-      const blob = await (await fetch(API + "/voice/ref/audio", { headers: { "X-Voxlate": "1" } })).blob();
+      const blob = await (await fetch(API + "/voice/ref/audio", { headers: { "X-Linvo": "1" } })).blob();
       $("current").src = URL.createObjectURL(blob);
     }
   } catch (_) {
@@ -29,7 +29,7 @@ async function loadCurrent() {
 async function upload(blob) {
   showStatus(t("voiceSaving"));
   try {
-    const r = await fetch(API + "/voice/ref", { method: "POST", headers: { "X-Voxlate": "1" }, body: blob });
+    const r = await fetch(API + "/voice/ref", { method: "POST", headers: { "X-Linvo": "1" }, body: blob });
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
     showStatus(t("voiceSaved", j.seconds), "ok");
@@ -96,7 +96,7 @@ $("file").addEventListener("change", (e) => {
 chrome.storage.sync.get({ uiLang: "auto", target: "tr" }, (s) => {
   I.setLang(s.uiLang);
   I.apply();
-  document.title = "Voxlate · " + t("voiceTitle");
+  document.title = "Linvo · " + t("voiceTitle");
   // A passage in the target language: the voice is cloned best from the language it will speak.
   $("script").textContent = t(s.target === "tr" ? "voiceScriptTr" : "voiceScriptEn");
   loadCurrent();

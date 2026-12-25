@@ -161,7 +161,7 @@ $("export").addEventListener("click", () => {
   const blob = new Blob([V.toCsv(all)], { type: "text/csv;charset=utf-8" });
   const a = el("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "voxlate-vocabulary.csv";
+  a.download = "linvo-vocabulary.csv";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
@@ -174,7 +174,7 @@ document.addEventListener("keydown", (e) => {
 chrome.storage.sync.get({ uiLang: "auto" }, async (s) => {
   I.setLang(s.uiLang);
   I.apply();
-  document.title = "Voxlate · " + t("vocabTitle");
+  document.title = "Linvo · " + t("vocabTitle");
   all = await V.load();
   queue = V.dueList(all);
   nextCard();

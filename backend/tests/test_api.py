@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import app as server
 
-H = {"X-Voxlate": "1"}
+H = {"X-Linvo": "1"}
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
 
 

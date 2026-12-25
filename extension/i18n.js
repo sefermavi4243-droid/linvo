@@ -3,7 +3,7 @@
 (() => {
   const STRINGS = {
     tr: {
-      appName: "Voxlate",
+      appName: "Linvo",
       menuTitle: "Çeviri",
       subtitles: "Altyazı",
       off: "Kapalı",
@@ -149,7 +149,7 @@
       liveServer: "Canlı çeviri için sunucu gerekli. backend\\start.bat çalıştır.",
     },
     en: {
-      appName: "Voxlate",
+      appName: "Linvo",
       menuTitle: "Translation",
       subtitles: "Subtitles",
       off: "Off",

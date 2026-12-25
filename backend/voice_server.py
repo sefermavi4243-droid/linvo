@@ -23,7 +23,7 @@ PORT = 8766
 SUPPORTED = {"ar", "da", "de", "el", "en", "es", "fi", "fr", "he", "hi", "it", "ja", "ko", "ms", "nl",
              "no", "pl", "pt", "ru", "sv", "sw", "tr", "zh"}
 
-app = FastAPI(title="Voxlate voice")
+app = FastAPI(title="Linvo voice")
 _model = None
 _lock = threading.Lock()  # one GPU: synthesise one line at a time
 _cond_ref: str | None = None

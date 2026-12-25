@@ -1,6 +1,6 @@
 [project]
-name = "voxlate-backend"
-version = "2.2.0"
+name = "linvo-backend"
+version = "2.3.0"
 requires-python = ">=3.11"
 
 [tool.ruff]
