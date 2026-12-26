@@ -531,6 +531,93 @@ async def explain(body: ExplainBody):
     return {"text": EXPLAIN_CACHE[k]}
 
 
+# ---------------------------------------------------------------- articles (web pages)
+
+ARTICLE_DIR = CACHE / "article"
+ARTICLE_DIR.mkdir(parents=True, exist_ok=True)
+ARTICLE_SEEN: OrderedDict[str, list[str]] = OrderedDict()  # url -> terms already glossed on that page
+_article_gate = {"local": asyncio.Semaphore(1), "cloud": asyncio.Semaphore(4)}
+ARTICLE_RETRIES = 3  # blocks per request re-asked one by one when the batch answer lost them
+
+
+class ArticleBody(BaseModel):
+    url: str = ""
+    title: str = ""
+    target: str = "tr"
+    model: str = "ollama:gemma3:4b"
+    term_mode: str = "hybrid"
+    glossary: dict[str, str] = Field(default_factory=dict)
+    blocks: list[str] = Field(default_factory=list, max_length=60)
+    context: str = ""
+
+
+class DraftBody(BaseModel):
+    target: str = "tr"
+    blocks: list[str] = Field(default_factory=list, max_length=400)
+
+
+def _article_file(body: ArticleBody, text: str) -> Path:
+    k = f"{body.model}|{body.target}|{body.term_mode}|{json.dumps(body.glossary, sort_keys=True)}|{text}"
+    return ARTICLE_DIR / (hashlib.sha1(k.encode()).hexdigest() + ".txt")
+
+
+@app.post("/article/translate", dependencies=[Depends(require_ext_header)])
+async def article_translate(body: ArticleBody):
+    """Translate a batch of page blocks with the LLM; finished blocks are cached on disk."""
+    if body.target not in translator.LANGUAGES:
+        raise HTTPException(400, f"Desteklenmeyen dil: {body.target}")
+    local = translator.is_local(body.model)
+    if not local and not os.environ.get("ANTHROPIC_API_KEY"):
+        raise HTTPException(400, "API anahtarı ayarlı değil. Eklenti simgesine tıklayıp anahtarı gir.")
+    out = [""] * len(body.blocks)
+    todo = []
+    for i, text in enumerate(body.blocks):
+        f = _article_file(body, text)
+        if f.exists():
+            out[i] = f.read_text(encoding="utf-8")
+        elif text.strip():
+            todo.append(i)
+    if not todo:
+        return {"tr": out}
+    translator.TARGET.set(body.target)
+    seen = ARTICLE_SEEN.setdefault(body.url, [])
+    ARTICLE_SEEN.move_to_end(body.url)
+    if len(ARTICLE_SEEN) > 200:
+        ARTICLE_SEEN.popitem(last=False)
+    async with _article_gate["local" if local else "cloud"]:
+        try:
+            res = await translator.translate_article(body.model, body.title, body.term_mode, body.glossary,
+                                                     [body.blocks[i] for i in todo], body.context, seen)
+            retries = 0
+            for k, i in enumerate(todo):
+                src = body.blocks[i]
+                if (not res[k] or not translator.markers_ok(src, res[k])) and retries < ARTICLE_RETRIES:
+                    retries += 1
+                    prev = body.blocks[i - 1] if i else body.context
+                    one = await translator.translate_article(body.model, body.title, body.term_mode,
+                                                             body.glossary, [src], prev[-400:], seen)
+                    if one[0] and (not res[k] or translator.markers_ok(src, one[0])):
+                        res[k] = one[0]
+        except translator.TranslationError as e:
+            raise HTTPException(502, str(e)) from e
+    for k, i in enumerate(todo):
+        out[i] = res[k]
+        if res[k] and translator.markers_ok(body.blocks[i], res[k]):
+            _article_file(body, body.blocks[i]).write_text(res[k], encoding="utf-8")
+    for term in translator.introduced_terms(res):
+        if term not in seen:
+            seen.append(term)
+    return {"tr": out}
+
+
+@app.post("/article/draft", dependencies=[Depends(require_ext_header)])
+async def article_draft(body: DraftBody):
+    """Instant machine draft (Google) shown until the LLM translation of a block arrives."""
+    if body.target not in translator.LANGUAGES:
+        raise HTTPException(400, f"Desteklenmeyen dil: {body.target}")
+    return {"tr": await asyncio.to_thread(translator.google_draft, body.blocks, body.target)}
+
+
 # ---------------------------------------------------------------- TTS
 
 TTS_DIR = CACHE / "tts"

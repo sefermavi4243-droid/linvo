@@ -5,6 +5,7 @@ import asyncio
 import contextvars
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -540,6 +541,100 @@ Do not merge, skip, add or reorder lines. Return "tr" as an array of exactly {n}
             return tr
     # Still wrong count: pad/truncate rather than lose the chunk.
     return [t or src for t, src in zip(tr or [""] * n, sentences)]
+
+
+# ---------------------------------------------------------------- articles (web pages)
+# Pages are translated block by block (paragraphs, headings, list items, captions). The browser
+# replaces math, code, citations and images with markers like ⟦3⟧ and links / emphasis with
+# <g1>...</g1>, so the model only sees prose and the page keeps its formulas and links.
+
+ARTICLE_TERMS = {
+    "hybrid": (
+        "Keep established technical terms in English, exactly as written in the source "
+        "(e.g. transformer, self-attention, softmax, fine-tuning, batch size, ablation, token, "
+        "benchmark, vanilla, baseline, state-of-the-art, knockout, xenograft). The first time a key term appears, you may add a common "
+        "Turkish equivalent in parentheses, e.g. \"self-attention (öz-dikkat)\". Never invent Turkish "
+        "words for terms and never spell them the Turkish way."
+    ),
+    "turkish": (
+        "Use established Turkish scientific equivalents (academic / TDK usage) wherever they exist; "
+        "keep a term in English only when Turkish has no accepted equivalent. Never invent words."
+    ),
+    "english": (
+        "Keep every technical term, method, model, gene, protein, chemical and product name in English "
+        "exactly as written, without Turkish equivalents. Translate only the surrounding prose."
+    ),
+}
+
+ARTICLE_SYSTEM = """You translate scientific and technical articles into Turkish for a Turkish researcher \
+who knows the field's English terminology.
+Write fluent, natural academic Turkish, as a Turkish scientist would write it. Restructure sentences \
+freely; never translate word for word. Headings stay short headings.
+Keep every marker like ⟦1⟧ exactly once and unchanged. Keep <g1>...</g1> style tags around the words \
+they mark (move them with those words). Keep numbers, units, symbols, variables, equations, gene and \
+protein names, URLs and citations exactly.
+Translate everything; do not summarize, skip, explain or add content."""
+
+_ARTICLE_TAG = re.compile(r"^[ \t]*<\s*(?:n\s*>\s*)?(\d+)\s*>[ \t]*", re.M)  # text may follow on the same line
+
+
+def parse_tagged(text: str, n: int) -> list[str]:
+    """Split "<1>\ntext\n\n<2>\ntext" into n strings ("" where a block is missing)."""
+    out = [""] * n
+    parts = _ARTICLE_TAG.split(text.strip())
+    for k in range(1, len(parts) - 1, 2):
+        i = int(parts[k]) - 1
+        if 0 <= i < n and not out[i]:
+            out[i] = parts[k + 1].strip()
+    return out
+
+
+def markers_ok(src: str, tr: str) -> bool:
+    """Every ⟦n⟧ marker and <gn>/</gn> tag of the source appears exactly once in the translation."""
+    toks = re.findall(r"⟦\d+⟧|</?g\d+>", src)
+    return all(tr.count(t) == 1 for t in toks)
+
+
+async def translate_article(model: str, title: str, term_mode: str, glossary: dict[str, str],
+                            blocks: list[str], context: str, introduced: list[str]) -> list[str]:
+    """Translate page blocks; returns one string per block ("" when the model failed on it)."""
+    n = len(blocks)
+    numbered = "\n\n".join(f"<{i + 1}>\n{b}" for i, b in enumerate(blocks))
+    seen = ", ".join(introduced[-60:]) or "(none)"
+    user = f"""Article: {title or "(unknown)"}
+
+Term policy: {ARTICLE_TERMS.get(term_mode, ARTICLE_TERMS["hybrid"])}
+Terms already introduced earlier in this article (no parentheses for these again): {seen}
+
+Glossary (mandatory renderings):
+{_glossary_block(glossary)}
+
+Text just before these blocks (context only, do not translate): {context or "(start of article)"}
+
+Translate the {n} blocks below. Answer with the same <n> tags, each on its own line followed by the \
+Turkish translation of that block, and nothing else.
+
+{numbered}"""
+    budget = min(6000, sum(len(b) for b in blocks) // 2 + 300 * n)
+    text = await _chat(model, "low", user, max_tokens=budget, num_ctx=LOCAL_CTX, system=ARTICLE_SYSTEM)
+    out = parse_tagged(text, n)
+    if n == 1 and not out[0] and text.strip():  # a single block answered without its tag
+        out[0] = text.strip()
+    return out
+
+
+_TERM_GLOSS = re.compile(r"([A-Za-z][A-Za-z0-9\-]*(?: [A-Za-z][A-Za-z0-9\-]*){0,1}) \(([^()]{2,40})\)")
+
+
+def introduced_terms(texts: list[str]) -> list[str]:
+    """English terms the translation glossed as "term (karşılık)", so later blocks skip the gloss."""
+    found = []
+    for t in texts:
+        for m in _TERM_GLOSS.finditer(t):
+            if any(ch in "çğıöşüÇĞİÖŞÜ" for ch in m.group(1)):
+                continue  # Turkish words before the parentheses: not an English term
+            found.append(m.group(1))
+    return found
 
 
 # ---------------------------------------------------------------- instant draft (Google)
