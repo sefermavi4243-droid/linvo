@@ -96,9 +96,13 @@ Translate papers and other long pages in place: arXiv, Wikipedia, journals, docu
 - **Terms stay in English.** Established terms are kept, with a Turkish equivalent in parentheses the first time. The term policy and your glossary apply.
 - **Formulas, code, citations and images are kept.** They stay as the page's own elements inside the translated sentence.
 - **Three views:** translation only, bilingual (translation under each paragraph) and original.
+- **Per paragraph:** hover a paragraph to show its original or to translate it again with a larger model (**Translate better**, `gemma3:12b` by default, set in the popup).
+- **Explain a word:** select a word or phrase and click **Explain** for its meaning in this sentence; save it to the vocabulary notebook.
+- **Summary and terms:** **Summary** gives a short reading guide (what the paper does, how, the results, key terms). **Terms** lists the terms the translation glossed; click one to jump to it.
+- **Export:** download the translation as Markdown, headings kept.
 - **PDFs:** on a PDF tab, the popup opens it in Linvo's reader. The server extracts paragraphs and headings in reading order (two-column papers too), drops page headers and footnote marks, and keeps tables and references untranslated. Local files (`file://`) work as well. Scanned PDFs without a text layer cannot be read.
 - **arXiv:** an abstract page offers the full HTML paper. On an arXiv PDF, the popup opens the HTML version, which keeps the formulas.
-- **Model:** `gemma3:4b` by default (`ollama pull gemma3:4b`). It gave the most fluent Turkish of the small local models we tried. Claude models translate best and keep every link and emphasis; with local models they come back wherever their words appear in the translation.
+- **Model:** `gemma3:4b` by default (`ollama pull gemma3:4b`). It gave the most fluent Turkish of the small local models we tried, but it still translates some terms now and then; **Translate better** or a Claude model fixes those. Claude models translate best and keep every link and emphasis; with local models they come back wherever their words appear in the translation.
 
 ### Vocabulary notebook
 
@@ -222,7 +226,7 @@ CI runs both on every push. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **Videoyla senkron dublaj:** ücretsiz Edge sesleri, konuşmacının kendi sesi (Chatterbox, yerel GPU) ya da kendi anahtarınla ElevenLabs.
 - **Terim paneli ve kişisel sözlük:** mühendislik ve yapay zekâ videoları için tutarlı terimler.
 - **Canlı çeviri:** canlı yayın, toplantı ya da sesi olan herhangi bir sekme.
-- **Makale çevirisi:** arXiv, Wikipedia, dergiler ve dokümanlar sayfanın içinde çevrilir (`Alt+A`). Terimler İngilizce kalır, formüller ve atıflar korunur. PDF'ler Linvo'nun okuyucusunda açılır.
+- **Makale çevirisi:** arXiv, Wikipedia, dergiler ve dokümanlar sayfanın içinde çevrilir (`Alt+A`). Terimler İngilizce kalır, formüller ve atıflar korunur. PDF'ler Linvo'nun okuyucusunda açılır. Paragrafı daha büyük modelle yeniden çevirme, kelime açıklama, özet, terim listesi ve Markdown'a aktarma var.
 - **Kelime defteri:** aralıklı tekrar kartları ve Anki için CSV.
 - **Diğer araçlar:** transkript, özet, SRT indirme, kelimeye tıklayıp açıklama.
 

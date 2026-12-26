@@ -3,6 +3,23 @@
 All notable changes to Linvo. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-26
+
+### Added
+- Article toolbar: **Summary** (a short reading guide to the paper), **Terms** (glossed terms, click to jump) and Markdown export.
+- Per paragraph: show the original in place, or **Translate better** with a larger model (`gemma3:12b` by default, set in the popup).
+- Select a word or phrase in an article to explain it in context and save it to the vocabulary notebook.
+- Content added to the page later (lazy sections, single-page apps) is translated as it appears.
+- Failed paragraphs can be retried from the toolbar.
+
+### Fixed
+- PDF: words split by justified spacing ("trans former") come out whole; real hyphens at line ends are kept (ResNet-34); authors are no longer translated.
+- Terms that should stay in English are listed to the model for each batch, so small local models keep them more often.
+- A block the model left half in English is retried and not cached.
+- Prompt fixes now reach articles translated before (the cache key carries the prompt version).
+- A missing Ollama model shows the `ollama pull` command to run.
+- The summary and word explanations follow the selected language.
+
 ## [2.5.0] - 2026-12-26
 
 ### Added
@@ -83,6 +100,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 First public release.
 
+[2.6.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.0...v2.3.1
