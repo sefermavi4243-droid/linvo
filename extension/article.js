@@ -91,6 +91,7 @@
   // Inline content -> "text ⟦1⟧ <g2>link</g2>" plus the elements each marker stands for.
   function serialize(root) {
     const map = {};
+    const loose = []; // links and emphasis sent as plain text (local models): re-attached by their words
     let n = 0;
     const walk = (node) => {
       let s = "";
@@ -102,11 +103,44 @@
           const inner = walk(c);
           if (!inner.trim()) continue;
           n++; map[n] = { el: c, atom: false }; s += `<g${n}>${inner}</g${n}>`;
-        } else s += walk(c);
+        } else {
+          if (WRAP.has(c.tagName) || STYLED.test(c.className || "")) {
+            const words = c.textContent.replace(/\s+/g, " ").trim();
+            if (words.length >= 2 && !c.querySelector(BLOCK_SEL)) loose.push({ el: c, words });
+          }
+          s += walk(c);
+        }
       }
       return s;
     };
-    return { text: walk(root).replace(/\s+/g, " ").trim(), map };
+    const text = walk(root).replace(/\s+/g, " ").trim();
+    map.loose = loose;
+    return { text, map };
+  }
+
+  // Wrap the first occurrence of each untagged link / emphasis text in the translation with a copy of
+  // the original element. Terms stay in English, so most links (BERT, transformer, ...) are found.
+  function relink(frag, loose) {
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    for (const { el, words } of [...loose].sort((a, b) => b.words.length - a.words.length)) {
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${esc(words)})(?=$|[^\\p{L}\\p{N}])`, "iu");
+      const walker = document.createTreeWalker(frag, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement && node.parentElement.closest("a, b, strong, em, i, .linvo-relinked, math, mjx-container, .katex")) continue;
+        const m = re.exec(node.nodeValue);
+        if (!m) continue;
+        const start = m.index + m[1].length;
+        const hit = node.splitText(start);
+        hit.splitText(m[2].length);
+        const w = el.cloneNode(false);
+        w.removeAttribute("id");
+        w.classList.add("linvo-relinked");
+        hit.replaceWith(w);
+        w.append(hit);
+        break;
+      }
+    }
+    return frag;
   }
 
   // Model output -> DOM nodes, reusing the page's elements. Falls back to plain text plus the
@@ -138,10 +172,15 @@
     if (stack.length > 1) ok = false;
     // Markers the model dropped: formulas and citations must not disappear.
     for (const [k, e] of Object.entries(map)) {
-      if (e.atom && !used.has(k)) { frag.append(" "); frag.append(e.el.cloneNode(true)); }
+      if (k !== "loose" && e.atom && !used.has(k)) { frag.append(" "); frag.append(e.el.cloneNode(true)); }
     }
-    if (!ok) return build(tr.replace(/<\/?g\d+>/g, ""), Object.fromEntries(Object.entries(map).filter(([, e]) => e.atom)));
-    return frag;
+    if (!ok) {
+      const atoms = Object.fromEntries(Object.entries(map).filter(([k, e]) => k !== "loose" && e.atom));
+      atoms.loose = [...(map.loose || []), ...Object.entries(map).filter(([k, e]) => k !== "loose" && !e.atom)
+        .map(([, e]) => ({ el: e.el, words: e.el.textContent.replace(/\s+/g, " ").trim() }))];
+      return build(tr.replace(/<\/?g\d+>/g, ""), atoms);
+    }
+    return map.loose && map.loose.length ? relink(frag, map.loose) : frag;
   }
 
   function show(u, tr, draft) {
