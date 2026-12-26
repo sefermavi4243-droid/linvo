@@ -61,3 +61,9 @@ def test_pdf_endpoint_reads_local_file(tmp_path, monkeypatch):
         other.write_text("x")
         assert c.post("/pdf", json={"url": other.as_uri()}, headers=H).status_code == 400
         assert c.post("/pdf", json={"url": "ftp://example.org/a.pdf"}, headers=H).status_code == 400
+
+
+def test_join_keeps_real_hyphens_and_glues_broken_words():
+    assert pdf_text._join("trans" + pdf_text.SOFT, "former") == "transformer"
+    assert pdf_text._join("ResNet-", "34") == "ResNet-34"
+    assert pdf_text._join("the", "model") == "the model"

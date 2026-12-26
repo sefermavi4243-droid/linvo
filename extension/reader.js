@@ -56,6 +56,8 @@
         refs = null;
         main.append(h);
       }
+    } else if (b.kind === "authors") {
+      parent.append(el("p", "authors notranslate", b.text));
     } else if (b.kind === "raw") {
       parent.append(el("p", "raw notranslate", b.text));
     } else {

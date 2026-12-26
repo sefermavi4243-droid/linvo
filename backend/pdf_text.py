@@ -29,11 +29,11 @@ def _lines(page) -> tuple[list[dict], float]:
     runs = []
     for i in range(tp.count_rects()):
         l, b, r, t = tp.get_rect(i)
-        text = tp.get_text_bounded(l, b, r, t).replace("\r", " ").replace("\n", " ")
+        text = tp.get_text_bounded(l, b, r, t).replace("\r", " ").replace("\n", " ").replace("\ufffe", SOFT).replace("\x02", SOFT)
         if text.strip():
             runs.append({"l": l, "b": b, "r": r, "t": t, "h": t - b, "text": text})
-    tp.close()
     if not runs:
+        tp.close()
         return [], 0.0
     body_h = statistics.median(x["h"] for x in runs)
     lines: list[dict] = []
@@ -53,8 +53,18 @@ def _lines(page) -> tuple[list[dict], float]:
         else:
             lines.append({**run, "hs": [run["h"]]})
     for ln in lines:
+        # Re-read the whole line box: pdfium's own spacing keeps justified words whole ("transformer",
+        # not "trans former"). Fall back to the joined runs if the box picks up nothing.
+        h = ln["t"] - ln["b"]
+        boxed = tp.get_text_bounded(ln["l"] - 0.5, ln["b"] + h * 0.15, ln["r"] + 0.5, ln["t"] - h * 0.15)
+        # \ufffe / \x02 mark a word pdfium found broken at a line end: keep a soft hyphen so _join glues it.
+        boxed = re.sub(r"[\ufffe\x02]\s*$", SOFT, boxed.strip()).replace("\ufffe", "").replace("\x02", "")
+        boxed = boxed.replace("\r", " ").replace("\n", " ")
+        if len(boxed.strip()) >= len(ln["text"].strip()) * 0.8:
+            ln["text"] = boxed
         ln["text"] = re.sub(r"\s+", " ", ln["text"]).strip()
         ln["h"] = statistics.median(ln.pop("hs"))  # brackets and superscripts make single runs taller
+    tp.close()
     return [ln for ln in lines if ln["text"]], body_h
 
 
@@ -76,14 +86,19 @@ def _is_heading(ln: dict, body_h: float) -> bool:
     return ln["h"] > body_h * 1.3 and len(text.split()) <= 14
 
 
+SOFT = "\u00ad"  # a word broken over two lines
+
+
 def _join(prev: str, nxt: str) -> str:
-    if prev.endswith("-") and nxt[:1].islower():
-        return prev[:-1] + nxt  # hyphenated word split over two lines
+    if prev.endswith(SOFT):
+        return prev[:-1] + nxt  # "trans-" + "former"
+    if prev.endswith("-") and prev[-2:-1].isalnum():
+        return prev + nxt  # a real hyphen at the line end: "ResNet-" + "34", "multi-" + "layer"
     return prev + " " + nxt
 
 
 def extract(data: bytes) -> dict:
-    """{"title", "pages", "blocks": [{"kind": "h" | "p" | "ref", "text", "page"}]}"""
+    """{"title", "pages", "blocks": [{"kind": "h" | "p" | "raw" | "authors" | "ref", "text", "page"}]}"""
     doc = pdfium.PdfDocument(data)
     try:
         pages = []
@@ -151,6 +166,17 @@ def extract(data: bytes) -> dict:
             blocks.append(para)
 
     blocks = _mend([b for b in (_classify(b) for b in blocks) if b])
+    for b in blocks:
+        b["text"] = b["text"].replace(SOFT, "")
+    # Authors and affiliations sit between the title and the first section heading on page 1.
+    # Names must not be translated (a model reorders and "translates" them), so keep them as they are.
+    for i, b in enumerate(blocks):
+        if b["kind"] == "h" or b["page"] != 1:
+            if i:
+                break
+            continue
+        if b["kind"] == "p" and not re.search(r"[a-z]{3,}[.!?](\s|$)", b["text"]):  # no sentence ends: names, emails
+            b["kind"] = "authors"
     if not title:
         first = [b for b in blocks if b["page"] == 1]
         title = first[0]["text"][:200] if first else ""
