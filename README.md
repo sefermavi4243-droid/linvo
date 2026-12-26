@@ -89,6 +89,16 @@ On YouTube the button sits in the player bar. On other sites it appears on the v
 
 Translate a live stream, a meeting or any tab that plays audio. Click **Translate this tab** in the popup. Linvo captures the tab's sound, keeps it audible, and streams it to the local server. Whisper transcribes each sentence when the speaker pauses, with a partial line about every 2 seconds while they are still talking.
 
+### Article translation
+
+Translate papers and other long pages in place: arXiv, Wikipedia, journals, documentation, blogs. Click **Translate this page** in the popup or press `Alt+A`. Text on screen is translated first. A Google draft appears at once and the LLM translation replaces it a moment later.
+
+- **Terms stay in English.** Established terms are kept, with a Turkish equivalent in parentheses the first time. The term policy and your glossary apply.
+- **Formulas, code, citations and images are kept.** They stay as the page's own elements inside the translated sentence.
+- **Three views:** translation only, bilingual (translation under each paragraph) and original.
+- **arXiv:** an abstract page offers the full HTML paper. On an arXiv PDF, the popup opens the HTML version and starts there. Other PDFs are not supported yet.
+- **Model:** `gemma3:4b` by default (`ollama pull gemma3:4b`). It gave the most fluent Turkish of the small local models we tried. Claude models translate best and also keep links and emphasis.
+
 ### Vocabulary notebook
 
 <p align="center"><img src="docs/assets/review.png" alt="Flashcard review page with spaced-repetition grading" width="72%"></p>
@@ -153,7 +163,8 @@ Then load the extension:
 - **Local server.** The server listens on `127.0.0.1` only. Requests need the `X-Linvo` header, and CORS allows only `chrome-extension://` origins.
 - **Starts on request.** The extension sends nothing until you start a translation. YouTube auto-start can be turned off.
 - **Google Translate.** Caption text is sent for the instant draft.
-- **Anthropic.** Caption text is sent only if you select a Claude model.
+- **Anthropic.** Caption or page text is sent only if you select a Claude model.
+- **Article translation.** Page text is sent to the local server only after you start it; the instant draft sends the paragraphs near the screen to Google.
 - **Microsoft Edge TTS.** Translated text is sent only if you use neural voices.
 - **ElevenLabs.** Translated text is sent only if you choose the ElevenLabs engine. Your key is stored only in `backend/.env`.
 - **Voice cloning, Whisper and live audio.** All run on your machine. Tab audio is captured only after you click **Translate this tab** and stops when you click **Stop** or close the tab.
@@ -165,7 +176,8 @@ The full policy: [sefermavi4243-droid.github.io/linvo/privacy.html](https://sefe
 
 - Sites that require a login and do not expose captions on the page (for example some Vimeo videos) cannot be read by yt-dlp.
 - Voice-cloning speed depends on your GPU. On slower cards, some sentences fall back to neural voices.
-- The instant draft uses Google's unofficial translate endpoint.
+- The instant draft uses Google's unofficial translate endpoint. It is rate-limited; when it refuses, only the LLM translation appears.
+- Article translation does not read PDFs yet (arXiv papers open in their HTML version).
 
 ## Project structure
 
@@ -209,6 +221,7 @@ CI runs both on every push. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **Videoyla senkron dublaj:** ücretsiz Edge sesleri, konuşmacının kendi sesi (Chatterbox, yerel GPU) ya da kendi anahtarınla ElevenLabs.
 - **Terim paneli ve kişisel sözlük:** mühendislik ve yapay zekâ videoları için tutarlı terimler.
 - **Canlı çeviri:** canlı yayın, toplantı ya da sesi olan herhangi bir sekme.
+- **Makale çevirisi:** arXiv, Wikipedia, dergiler ve dokümanlar sayfanın içinde çevrilir (`Alt+A`). Terimler İngilizce kalır, formüller ve atıflar korunur.
 - **Kelime defteri:** aralıklı tekrar kartları ve Anki için CSV.
 - **Diğer araçlar:** transkript, özet, SRT indirme, kelimeye tıklayıp açıklama.
 

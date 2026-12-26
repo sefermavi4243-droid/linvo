@@ -3,6 +3,18 @@
 All notable changes to Linvo. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-26
+
+### Added
+- Article translation: any web page (arXiv, Wikipedia, journals, docs) is translated in place from the popup or with `Alt+A`. Text on screen comes first; a Google draft shows at once and the LLM translation replaces it.
+- Established terms stay in English with a Turkish equivalent the first time; formulas, code, citations and images are kept as the page's own elements.
+- Translation, bilingual and original views; finished paragraphs are cached on disk.
+- arXiv: the full HTML paper from an abstract page, and the popup opens the HTML version of an arXiv PDF.
+- Article model setting, `gemma3:4b` by default.
+
+### Changed
+- The extension asks for `activeTab` so the popup can see whether the open tab is a PDF.
+
 ## [2.3.1] - 2026-12-25
 
 ### Fixed
@@ -61,6 +73,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 First public release.
 
+[2.4.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.0.0...v2.2.0

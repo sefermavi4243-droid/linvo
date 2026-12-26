@@ -43,15 +43,18 @@
   <p>To read and translate a video, the local server contacts these services. Each receives only what it needs:</p>
   <ul>
     <li><strong>YouTube and other video sites:</strong> captions and, when there are none, the audio, fetched by the server.</li>
-    <li><strong>Google Translate:</strong> caption text for the quick first translation.</li>
+    <li><strong>Google Translate:</strong> caption text for the quick first translation, and in article mode the paragraphs near the screen.</li>
     <li><strong>Microsoft Edge voices:</strong> translated lines, when Edge is the voice engine.</li>
-    <li><strong>Anthropic (Claude):</strong> caption text, only if you enter a Claude key and choose it.</li>
+    <li><strong>Anthropic (Claude):</strong> caption or page text, only if you enter a Claude key and choose it.</li>
     <li><strong>ElevenLabs:</strong> translated lines, only if you enter an ElevenLabs key and choose it.</li>
   </ul>
   <p>Whisper, Ollama and Chatterbox run on your computer and send nothing out.</p>
 
   <h2>Live translation</h2>
   <p>When you start live translation, the tab's sound is streamed to the local server only. It stops when you press stop or close the tab.</p>
+
+  <h2>Article translation</h2>
+  <p>Article translation starts only when you click <em>Translate this page</em> or press Alt+A. The page's text then goes to the local server; the <code>activeTab</code> permission lets the popup see the open tab's address at that moment, to open arXiv papers in their HTML version.</p>
 
   <h2>Questions</h2>
   <p>Open an issue at <a href="https://github.com/sefermavi4243-droid/linvo/issues">the project's GitHub page</a>.</p>
