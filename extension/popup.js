@@ -297,9 +297,16 @@ $("articleBtn").addEventListener("click", async () => {
     window.close();
     return;
   }
-  if (/\.pdf($|[?#])/i.test(url)) { note(t("articlePdf")); return; }
+  // Other PDFs (Chrome's viewer runs no content scripts): open them in Linvo's reader.
+  const reader = () => {
+    chrome.tabs.update(tab.id, { url: chrome.runtime.getURL("reader.html") + "?src=" + encodeURIComponent(url) });
+    window.close();
+  };
+  if (/\.pdf($|[?#])/i.test(url) || url.startsWith("file:")) return reader();
   chrome.tabs.sendMessage(tab.id, { type: "article-toggle" }, { frameId: 0 }, (r) => {
-    if (chrome.runtime.lastError || !r) note(t("articleNoPage"));
-    else window.close();
+    if (!chrome.runtime.lastError && r) return window.close();
+    // No content script: a PDF without .pdf in its address, or a page opened before the extension loaded.
+    if (/^https?:/i.test(url)) return reader();
+    note(t("articleNoPage"));
   });
 });

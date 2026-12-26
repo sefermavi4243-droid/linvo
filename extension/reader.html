@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linvo</title>
+<link rel="icon" href="icons/icon32.png">
+<link rel="stylesheet" href="content.css">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7; --text: #1d1d1f; --muted: #6b6b70; --line: #e4e2dc; --accent: #d61f35; --raw: #f1efe9;
+    --serif: Charter, "Iowan Old Style", "Source Serif Pro", Georgia, Cambria, serif;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111113; --text: #e9e9ec; --muted: #9a9aa2; --line: #2a2a2e; --accent: #ff5a6e; --raw: #1b1b1f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 19px/1.7 var(--serif);
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  .top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+    padding: 10px 20px; background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); font: 13px/1.4 var(--sans); color: var(--muted); }
+  .top img { width: 20px; height: 20px; }
+  .top b { color: var(--text); font-weight: 600; }
+  .top a { color: var(--accent); margin-left: auto; text-decoration: none; }
+  .top a:hover { text-decoration: underline; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 24px 160px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 0 0 8px; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+  .meta { font: 13px/1.4 var(--sans); color: var(--muted); margin-bottom: 40px; }
+  h2 { font-size: 23px; line-height: 1.3; margin: 2.2em 0 .6em; font-weight: 700; text-wrap: balance; }
+  p { margin: 0 0 1.05em; hyphens: auto; }
+  .raw { font: 13px/1.6 Consolas, "Cascadia Mono", monospace; background: var(--raw); padding: 12px 14px;
+    border-radius: 8px; overflow-x: auto; color: var(--muted); }
+  .pg { font: 12px/1 var(--sans); color: var(--muted); text-align: center; margin: 28px 0; letter-spacing: .08em; }
+  .references p { font-size: 15px; line-height: 1.55; color: var(--muted); margin-bottom: .6em; }
+  .state { font: 15px/1.6 var(--sans); color: var(--muted); padding: 80px 0; text-align: center; }
+  .state.err { color: var(--accent); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <img src="icons/icon32.png" alt="">
+    <b>Linvo</b> <span data-i18n="readerName">PDF okuyucu</span>
+    <a id="orig" href="#" target="_blank" rel="noopener" data-i18n="readerOriginal">Orijinal PDF</a>
+  </div>
+  <main id="doc">
+    <div class="state" id="state" data-i18n="readerLoading">PDF hazırlanıyor…</div>
+  </main>
+  <script src="i18n.js"></script>
+  <script src="reader.js"></script>
+</body>
+</html>
