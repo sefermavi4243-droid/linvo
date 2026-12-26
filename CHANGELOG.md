@@ -12,6 +12,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - arXiv: the full HTML paper from an abstract page, and the popup opens the HTML version of an arXiv PDF.
 - Article model setting, `gemma3:4b` by default.
 
+### Fixed
+- Links and bold/italic words come back in the translated view with local models, wherever their words appear in the translation.
+- Google draft: a second endpoint takes over for 10 minutes when the first answers 429.
+- Acronyms (NLP, RNN, LLM) stay as they are instead of becoming Turkish acronyms.
+
 ### Changed
 - The extension asks for `activeTab` so the popup can see whether the open tab is a PDF.
 
