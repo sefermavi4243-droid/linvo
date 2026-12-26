@@ -618,6 +618,61 @@ async def article_draft(body: DraftBody):
     return {"tr": await asyncio.to_thread(translator.google_draft, body.blocks, body.target)}
 
 
+# ---------------------------------------------------------------- PDF (article mode reader)
+
+PDF_DIR = CACHE / "pdf"
+PDF_DIR.mkdir(parents=True, exist_ok=True)
+PDF_MAX_BYTES = 80 * 1024 * 1024
+
+
+class PdfBody(BaseModel):
+    url: str
+
+
+def _pdf_bytes(url: str) -> tuple[bytes, str]:
+    """The PDF behind a tab's address: downloaded for http(s), read from disk for file:// (.pdf only)."""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme == "file":
+        path = Path(urllib.request.url2pathname(parsed.path))
+        if path.suffix.lower() != ".pdf" or not path.is_file():
+            raise HTTPException(400, "Yalnızca .pdf dosyaları açılabilir.")
+        return path.read_bytes(), f"{path}|{path.stat().st_mtime}"
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(400, "Bu adres bir PDF değil.")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/pdf,*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read(PDF_MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, f"PDF indirilemedi (HTTP {e.code}). Site giriş istiyor olabilir.") from e
+    except urllib.error.URLError as e:
+        raise HTTPException(502, f"PDF indirilemedi: {e.reason}") from e
+    if len(data) > PDF_MAX_BYTES:
+        raise HTTPException(413, "PDF 80 MB'tan büyük.")
+    return data, url
+
+
+@app.post("/pdf", dependencies=[Depends(require_ext_header)])
+async def pdf_open(body: PdfBody):
+    """Paragraphs and headings of a PDF, for the extension's reader page."""
+    data, key = await asyncio.to_thread(_pdf_bytes, body.url)
+    if not data.lstrip()[:5].startswith(b"%PDF"):
+        raise HTTPException(415, "Bu adres bir PDF döndürmedi. Normal bir sayfaysa sayfayı yenileyip tekrar dene; PDF ise site giriş istiyor olabilir.")
+    f = PDF_DIR / (hashlib.sha1((key + "|" + hashlib.sha1(data).hexdigest()).encode()).hexdigest() + ".json")
+    if f.exists():
+        return json.loads(f.read_text(encoding="utf-8"))
+    import pdf_text
+
+    try:
+        doc = await asyncio.to_thread(pdf_text.extract, data)
+    except Exception as e:  # noqa: BLE001 - damaged or encrypted files
+        raise HTTPException(422, f"PDF okunamadı: {e}") from e
+    if not doc["blocks"]:
+        raise HTTPException(422, "Bu PDF'te metin yok (taranmış görüntü olabilir).")
+    f.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    return doc
+
+
 # ---------------------------------------------------------------- TTS
 
 TTS_DIR = CACHE / "tts"

@@ -7,3 +7,4 @@ youtube-transcript-api==1.2.6
 yt-dlp==2026.12.12
 edge-tts==7.4.2
 faster-whisper==1.2.1
+pypdfium2==5.16.0
