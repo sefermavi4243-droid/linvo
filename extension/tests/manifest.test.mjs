@@ -18,7 +18,8 @@ test("every referenced file exists", () => {
 });
 
 test("permissions stay minimal", () => {
-  assert.deepEqual([...m.permissions].sort(), ["offscreen", "storage", "tabCapture"]);
+  // activeTab: the popup reads the open tab's URL (PDF / arXiv check) only when clicked; no install warning.
+  assert.deepEqual([...m.permissions].sort(), ["activeTab", "offscreen", "storage", "tabCapture"]);
 });
 
 test("package.json and manifest versions match", () => {

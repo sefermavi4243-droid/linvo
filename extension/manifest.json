@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
   "permissions": [
     "storage",
     "tabCapture",
-    "offscreen"
+    "offscreen",
+    "activeTab"
   ],
   "host_permissions": [
     "http://127.0.0.1:8765/*"
@@ -24,7 +25,8 @@
       "js": [
         "i18n.js",
         "vocab.js",
-        "content.js"
+        "content.js",
+        "article.js"
       ],
       "css": [
         "content.css"

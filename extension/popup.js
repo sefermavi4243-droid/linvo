@@ -1,7 +1,9 @@
 const DEFAULT_MODEL = "ollama:qwen3:8b";
+const ARTICLE_MODEL = "ollama:gemma3:4b"; // best Turkish of the small local models on papers
 const FIELDS = {
   target: "tr",
   model: DEFAULT_MODEL,
+  articleModel: ARTICLE_MODEL,
   refine: false,
   termMode: "hybrid",
   glossary: "",
@@ -152,6 +154,7 @@ async function loadModels(selected) {
       group.append(o);
     }
     $("model").value = selected;
+    fillArticleModels(models.local);
     renderServer(true);
   } catch (e) {
     $("model").value = selected;
@@ -166,7 +169,7 @@ chrome.storage.sync.get(FIELDS, (s) => {
   for (const [k, def] of Object.entries(FIELDS)) {
     const input = $(k);
     if (typeof def === "boolean") input.checked = s[k];
-    else if (!["model", "target", "voice", "elevenVoice"].includes(k)) input.value = String(s[k]);
+    else if (!["model", "articleModel", "target", "voice", "elevenVoice"].includes(k)) input.value = String(s[k]);
     let timer;
     input.addEventListener(input.tagName === "TEXTAREA" ? "input" : "change", () => {
       const value = typeof def === "boolean" ? input.checked : typeof def === "number" ? Number(input.value) : input.value;
@@ -180,6 +183,7 @@ chrome.storage.sync.get(FIELDS, (s) => {
   }
   loadLanguages(s.target);
   loadVoices(s.target, s.voice);
+  articleSelected = s.articleModel;
   loadModels(s.model);
 });
 
@@ -254,3 +258,48 @@ async function renderLive() {
 renderLive();
 
 $("openVoice").addEventListener("click", () => chrome.tabs.create({ url: chrome.runtime.getURL("voice.html") }));
+
+// ------------------------------------------------------------ article translation
+let articleSelected = ARTICLE_MODEL;
+function fillArticleModels(local) {
+  const sel = $("articleModel");
+  sel.textContent = "";
+  const g1 = document.createElement("optgroup");
+  g1.label = t("localGroup");
+  for (const m of local) {
+    const o = document.createElement("option");
+    o.value = m.id;
+    o.textContent = `${m.id.replace("ollama:", "")} (${m.size_gb} GB${m.id === ARTICLE_MODEL ? ", " + t("recommended") : ""})`;
+    g1.append(o);
+  }
+  const g2 = $("model").querySelector("optgroup:not(#localGroup)").cloneNode(true);
+  sel.append(g1, g2);
+  if (![...sel.options].some((o) => o.value === articleSelected)) {
+    const o = document.createElement("option");
+    o.value = articleSelected;
+    o.textContent = `${articleSelected.replace("ollama:", "")} (${t("notInstalled")})`;
+    g1.append(o);
+  }
+  sel.value = articleSelected;
+}
+
+$("articleBtn").addEventListener("click", async () => {
+  const note = (msg) => { $("articleNote").textContent = msg; };
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+  const url = tab.url || "";
+  // arXiv PDF: open the paper's HTML version and start there.
+  const ax = url.match(/^https?:\/\/(?:www\.)?arxiv\.org\/pdf\/([^?#]+?)(?:\.pdf)?(?:[?#].*)?$/);
+  if (ax) {
+    const html = `https://arxiv.org/html/${ax[1]}`;
+    await chrome.storage.local.set({ articleAuto: html });
+    chrome.tabs.update(tab.id, { url: html });
+    window.close();
+    return;
+  }
+  if (/\.pdf($|[?#])/i.test(url)) { note(t("articlePdf")); return; }
+  chrome.tabs.sendMessage(tab.id, { type: "article-toggle" }, { frameId: 0 }, (r) => {
+    if (chrome.runtime.lastError || !r) note(t("articleNoPage"));
+    else window.close();
+  });
+});
