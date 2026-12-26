@@ -400,7 +400,7 @@ keep key terms in English where Turkish engineers would).
 
 
 async def explain_term(model: str, term: str, context: str, title: str) -> str:
-    user = f"""Video: {title or "(unknown)"}
+    user = f"""Source (video or article): {title or "(unknown)"}
 Sentence: "{context}"
 
 Explain the word/term "{term}" as used in this sentence, in Turkish, for an engineer. Format: first line "**{term}** — <Turkish equivalent>", then 2-3 short sentences: what it means here and (if technical) how it is used in practice. No preamble."""
@@ -566,6 +566,46 @@ ARTICLE_TERMS = {
     ),
 }
 
+# Terms Turkish researchers usually say in English. Those found in a batch are listed to the model
+# explicitly: small local models follow a concrete list far better than a general rule.
+KEEP_TERMS = [t.strip() for t in """
+transformer, attention, self-attention, cross-attention, multi-head attention, embedding, token, tokenizer, encoder,
+decoder, backbone, residual, residual learning, skip connection, shortcut connection, bottleneck, dropout, batch,
+mini-batch, batch size, batch normalization, layer normalization, softmax, logit, loss function, cross-entropy,
+gradient, gradient descent, backpropagation, optimizer, learning rate, weight decay, momentum, epoch, fine-tuning,
+pre-training, pretraining, benchmark, baseline, state-of-the-art, ablation, ablation study, dataset, overfitting,
+underfitting, regularization, hyperparameter, inference, latency, throughput, pipeline, prompt,
+zero-shot, few-shot, in-context learning, chain-of-thought, reinforcement learning, reward model, policy, agent,
+diffusion model, autoencoder, variational autoencoder, generative adversarial network, convolution,
+convolutional neural network, pooling, stride, kernel, feature map, receptive field, recurrent neural network,
+LSTM, GRU, sequence-to-sequence, beam search, perplexity, BLEU, F1, precision, recall, accuracy, AUC, ROC,
+clustering, classifier, regression, latent space, embedding space, vector database, retrieval, RAG, checkpoint,
+quantization, pruning, knowledge distillation, distillation, mixture of experts, MoE, scaling law, GPU, TPU, CUDA,
+KV cache, cache, sliding window attention, rolling buffer, grouped-query attention, open-source, open-weight, API,
+deployment, end-to-end, trade-off, robustness, out-of-distribution, knockout, knock-in, xenograft, in vivo,
+in vitro, in silico, CRISPR, PCR, qPCR, RNA-seq, single-cell, western blot, p-value, confidence interval,
+meta-analysis, cohort, randomized controlled trial, placebo, biomarker
+""".replace("\n", " ").split(",") if t.strip()]
+
+
+def _keep_list(blocks: list[str]) -> list[str]:
+    """English terms in these blocks that should stay English: known terms, acronym expansions
+    ("Long Short-Term Memory (LSTM)") and hyphenated technical compounds ("zero-shot")."""
+    text = " ".join(blocks)
+    low = text.lower()
+    found: dict[str, None] = {}
+    for t in sorted(KEEP_TERMS, key=len, reverse=True):
+        if re.search(r"(?<![\w-])" + re.escape(t.lower()) + r"s?(?![\w-])", low) and not any(
+                t.lower() in f.lower() for f in found):  # "batch" is covered by "batch normalization"
+            found[t] = None
+    for m in re.finditer(r"((?:[A-Z][\w-]+ ){1,5}[A-Z][\w-]+) \(([A-Z][A-Za-z0-9-]{1,9})\)", text):
+        found[m.group(1)] = None
+        found[m.group(2)] = None
+    for m in re.finditer(r"(?<![\w-])([a-z]{2,}(?:-[a-z]{2,})+)(?![\w-])", text):
+        found[m.group(1)] = None
+    return list(found)[:40]
+
+
 ARTICLE_SYSTEM = """You translate scientific and technical articles into Turkish for a Turkish researcher \
 who knows the field's English terminology.
 Write fluent, natural academic Turkish, as a Turkish scientist would write it. Restructure sentences \
@@ -597,24 +637,41 @@ def markers_ok(src: str, tr: str) -> bool:
     return all(tr.count(t) == 1 for t in toks)
 
 
+ARTICLE_PROMPT_VERSION = "3"  # part of the cache key: prompt fixes reach pages translated before
+
+
+def untranslated(src: str, out: str) -> bool:
+    """True when the output carries a run of 6+ source words verbatim: the model left part of the
+    block in English ("We introduce Mistral 7B, a 7-billion-parameter dil modeli...")."""
+    if not out or TARGET.get() == "en":
+        return False
+    words = re.findall(r"[A-Za-z]+", re.sub(r"⟦\d+⟧|<\/?g\d+>|https?://\S+", " ", src).lower())
+    low = " ".join(re.findall(r"[A-Za-z]+", out.lower()))
+    return any(" ".join(words[i:i + 6]) in low for i in range(len(words) - 5))
+
+
 async def translate_article(model: str, title: str, term_mode: str, glossary: dict[str, str],
                             blocks: list[str], context: str, introduced: list[str]) -> list[str]:
     """Translate page blocks; returns one string per block ("" when the model failed on it)."""
     n = len(blocks)
     numbered = "\n\n".join(f"<{i + 1}>\n{b}" for i, b in enumerate(blocks))
     seen = ", ".join(introduced[-60:]) or "(none)"
+    terms = _keep_list(blocks) if term_mode != "turkish" else []
+    keep = ("Write these terms exactly as in the source, in English, never translated or spelled the Turkish way "
+            f"(a Turkish gloss in parentheses the first time is allowed): {', '.join(terms)}") if terms else ""
     user = f"""Article: {title or "(unknown)"}
 
 Term policy: {ARTICLE_TERMS.get(term_mode, ARTICLE_TERMS["hybrid"])}
 Terms already introduced earlier in this article (no parentheses for these again): {seen}
+{keep}
 
 Glossary (mandatory renderings):
 {_glossary_block(glossary)}
 
 Text just before these blocks (context only, do not translate): {context or "(start of article)"}
 
-Translate the {n} blocks below. Answer with the same <n> tags, each on its own line followed by the \
-Turkish translation of that block, and nothing else.
+Translate the {n} blocks below completely, every sentence. Answer with the same <n> tags, each on its own \
+line followed by the {lang_name()} translation of that block, and nothing else.
 
 {numbered}"""
     budget = min(6000, sum(len(b) for b in blocks) // 2 + 300 * n)
@@ -623,6 +680,29 @@ Turkish translation of that block, and nothing else.
     if n == 1 and not out[0] and text.strip():  # a single block answered without its tag
         out[0] = text.strip()
     return out
+
+
+async def summarize_article(model: str, title: str, text: str) -> str:
+    """A Turkish reading guide for a paper: what it does, how, what it found, and key terms."""
+    limit = 14_000 if is_local(model) else 120_000
+    user = f"""Article: {title or "(unknown)"}
+
+<article>
+{text[:limit]}
+</article>
+
+Write only in {lang_name()}, for a researcher who wants to understand this article quickly. No preamble: \
+start directly with the first heading. Use this markdown layout (translate the headings into {lang_name()}):
+**Ne yapıyor?** 2-3 sentences: the problem and the contribution.
+**Nasıl?** 3-5 bullets: the method.
+**Sonuçlar** 2-4 bullets with the key numbers.
+**Önemli terimler** 4-8 bullets "term (English) — one-line explanation".
+Keep technical terms in English where Turkish researchers do. Only use what the article says."""
+    text = await _chat(model, "medium", user, max_tokens=2500, num_ctx=LOCAL_CTX,
+                       system=f"You explain scientific articles clearly and accurately, always in {lang_name()}.")
+    text = text.strip()
+    first = text.find("**")
+    return text[first:] if 0 < first < 300 else text  # drop "Okay, here's a breakdown..."
 
 
 _TERM_GLOSS = re.compile(r"([A-Za-z][A-Za-z0-9\-]*(?: [A-Za-z][A-Za-z0-9\-]*){0,1}) \(([^()]{2,40})\)")

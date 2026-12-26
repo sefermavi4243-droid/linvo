@@ -70,3 +70,37 @@ def test_google_falls_back_when_rate_limited(monkeypatch):
     seen.clear()
     translator._google_one("Hi", "tr")
     assert all("client=gtx" not in u for u in seen)
+
+
+def test_keep_list_finds_terms_and_acronym_expansions():
+    found = translator._keep_list([
+        "Recurrent neural networks were replaced by transformers using batch normalization and "
+        "zero-shot prompts. Long Short-Term Memory (LSTM) is older; tested in vivo."])
+    for term in ["recurrent neural network", "transformer", "batch normalization", "zero-shot",
+                 "Long Short-Term Memory", "LSTM", "in vivo"]:
+        assert term in found
+    assert "batch" not in found  # covered by "batch normalization"
+    assert "in" not in found
+
+
+def test_article_summary_caches(monkeypatch):
+    calls = []
+
+    async def fake(model, title, text):
+        calls.append(text)
+        return "**Ne yapıyor?** Test."
+
+    monkeypatch.setattr(translator, "summarize_article", fake)
+    server.ARTICLE_SUMMARIES.clear()
+    with TestClient(server.app) as c:
+        body = {"title": "T", "model": "ollama:gemma3:4b", "text": "Some article text."}
+        assert c.post("/article/summary", json=body, headers=H).json()["text"].startswith("**Ne")
+        c.post("/article/summary", json=body, headers=H)
+        assert len(calls) == 1
+        assert c.post("/article/summary", json=body).status_code in (401, 403)
+
+
+def test_untranslated_spots_english_left_in_output():
+    src = "We introduce Mistral 7B, a 7-billion-parameter language model engineered for superior performance."
+    assert translator.untranslated(src, "We introduce Mistral 7B, a 7-billion-parameter dil modeli, üstün performans için.")
+    assert not translator.untranslated(src, "Üstün performans için tasarlanmış 7 milyar parametreli Mistral 7B'yi sunuyoruz.")

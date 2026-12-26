@@ -557,7 +557,7 @@ class DraftBody(BaseModel):
 
 
 def _article_file(body: ArticleBody, text: str) -> Path:
-    k = f"{body.model}|{body.target}|{body.term_mode}|{json.dumps(body.glossary, sort_keys=True)}|{text}"
+    k = f"{translator.ARTICLE_PROMPT_VERSION}|{body.model}|{body.target}|{body.term_mode}|{json.dumps(body.glossary, sort_keys=True)}|{text}"
     return ARTICLE_DIR / (hashlib.sha1(k.encode()).hexdigest() + ".txt")
 
 
@@ -591,23 +591,53 @@ async def article_translate(body: ArticleBody):
             retries = 0
             for k, i in enumerate(todo):
                 src = body.blocks[i]
-                if (not res[k] or not translator.markers_ok(src, res[k])) and retries < ARTICLE_RETRIES:
+                bad = not res[k] or not translator.markers_ok(src, res[k]) or translator.untranslated(src, res[k])
+                if bad and retries < ARTICLE_RETRIES:
                     retries += 1
                     prev = body.blocks[i - 1] if i else body.context
                     one = await translator.translate_article(body.model, body.title, body.term_mode,
                                                              body.glossary, [src], prev[-400:], seen)
-                    if one[0] and (not res[k] or translator.markers_ok(src, one[0])):
+                    if one[0] and (not res[k] or (translator.markers_ok(src, one[0])
+                                                  and not translator.untranslated(src, one[0]))):
                         res[k] = one[0]
         except translator.TranslationError as e:
             raise HTTPException(502, str(e)) from e
     for k, i in enumerate(todo):
         out[i] = res[k]
-        if res[k] and translator.markers_ok(body.blocks[i], res[k]):
+        if res[k] and translator.markers_ok(body.blocks[i], res[k]) and not translator.untranslated(body.blocks[i], res[k]):
             _article_file(body, body.blocks[i]).write_text(res[k], encoding="utf-8")
     for term in translator.introduced_terms(res):
         if term not in seen:
             seen.append(term)
     return {"tr": out}
+
+
+class SummaryBody(BaseModel):
+    title: str = ""
+    target: str = "tr"
+    model: str = "ollama:gemma3:4b"
+    text: str = Field("", max_length=400_000)
+
+
+ARTICLE_SUMMARIES: OrderedDict[str, str] = OrderedDict()
+
+
+@app.post("/article/summary", dependencies=[Depends(require_ext_header)])
+async def article_summary(body: SummaryBody):
+    """A short reading guide for the whole article (problem, method, results, key terms)."""
+    if not translator.is_local(body.model) and not os.environ.get("ANTHROPIC_API_KEY"):
+        raise HTTPException(400, "API anahtarı ayarlı değil. Eklenti simgesine tıklayıp anahtarı gir.")
+    k = hashlib.sha1(f"{body.model}|{body.target}|{body.text}".encode()).hexdigest()
+    if k not in ARTICLE_SUMMARIES:
+        translator.TARGET.set(body.target)
+        async with _article_gate["local" if translator.is_local(body.model) else "cloud"]:
+            try:
+                ARTICLE_SUMMARIES[k] = await translator.summarize_article(body.model, body.title, body.text)
+            except translator.TranslationError as e:
+                raise HTTPException(502, str(e)) from e
+        if len(ARTICLE_SUMMARIES) > 100:
+            ARTICLE_SUMMARIES.popitem(last=False)
+    return {"text": ARTICLE_SUMMARIES[k]}
 
 
 @app.post("/article/draft", dependencies=[Depends(require_ext_header)])
