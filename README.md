@@ -96,7 +96,8 @@ Translate papers and other long pages in place: arXiv, Wikipedia, journals, docu
 - **Terms stay in English.** Established terms are kept, with a Turkish equivalent in parentheses the first time. The term policy and your glossary apply.
 - **Formulas, code, citations and images are kept.** They stay as the page's own elements inside the translated sentence.
 - **Three views:** translation only, bilingual (translation under each paragraph) and original.
-- **arXiv:** an abstract page offers the full HTML paper. On an arXiv PDF, the popup opens the HTML version and starts there. Other PDFs are not supported yet.
+- **PDFs:** on a PDF tab, the popup opens it in Linvo's reader. The server extracts paragraphs and headings in reading order (two-column papers too), drops page headers and footnote marks, and keeps tables and references untranslated. Local files (`file://`) work as well. Scanned PDFs without a text layer cannot be read.
+- **arXiv:** an abstract page offers the full HTML paper. On an arXiv PDF, the popup opens the HTML version, which keeps the formulas.
 - **Model:** `gemma3:4b` by default (`ollama pull gemma3:4b`). It gave the most fluent Turkish of the small local models we tried. Claude models translate best and keep every link and emphasis; with local models they come back wherever their words appear in the translation.
 
 ### Vocabulary notebook
@@ -177,7 +178,7 @@ The full policy: [sefermavi4243-droid.github.io/linvo/privacy.html](https://sefe
 - Sites that require a login and do not expose captions on the page (for example some Vimeo videos) cannot be read by yt-dlp.
 - Voice-cloning speed depends on your GPU. On slower cards, some sentences fall back to neural voices.
 - The instant draft uses Google's unofficial translate endpoint. When it rate-limits (HTTP 429), a second Google endpoint takes over for 10 minutes.
-- Article translation does not read PDFs yet (arXiv papers open in their HTML version).
+- PDF reader: figures and images are not shown, formulas come through as plain text, and PDFs behind a login cannot be downloaded by the server.
 
 ## Project structure
 
@@ -221,7 +222,7 @@ CI runs both on every push. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 - **Videoyla senkron dublaj:** ücretsiz Edge sesleri, konuşmacının kendi sesi (Chatterbox, yerel GPU) ya da kendi anahtarınla ElevenLabs.
 - **Terim paneli ve kişisel sözlük:** mühendislik ve yapay zekâ videoları için tutarlı terimler.
 - **Canlı çeviri:** canlı yayın, toplantı ya da sesi olan herhangi bir sekme.
-- **Makale çevirisi:** arXiv, Wikipedia, dergiler ve dokümanlar sayfanın içinde çevrilir (`Alt+A`). Terimler İngilizce kalır, formüller ve atıflar korunur.
+- **Makale çevirisi:** arXiv, Wikipedia, dergiler ve dokümanlar sayfanın içinde çevrilir (`Alt+A`). Terimler İngilizce kalır, formüller ve atıflar korunur. PDF'ler Linvo'nun okuyucusunda açılır.
 - **Kelime defteri:** aralıklı tekrar kartları ve Anki için CSV.
 - **Diğer araçlar:** transkript, özet, SRT indirme, kelimeye tıklayıp açıklama.
 

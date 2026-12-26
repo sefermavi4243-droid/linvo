@@ -3,6 +3,11 @@
 All notable changes to Linvo. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-26
+
+### Added
+- PDF reader: on a PDF tab the popup opens it as a readable article and translates it. Paragraphs and headings come out in reading order, two-column papers included; page headers, footnote marks and figure labels are dropped; tables and references stay untranslated. Works with local `file://` PDFs.
+
 ## [2.4.0] - 2026-12-26
 
 ### Added
@@ -78,6 +83,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 First public release.
 
+[2.5.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.1...v2.4.0
 [2.3.1]: https://github.com/sefermavi4243-droid/linvo/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/sefermavi4243-droid/linvo/compare/v2.2.0...v2.3.0
