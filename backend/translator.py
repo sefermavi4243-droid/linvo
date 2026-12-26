@@ -573,6 +573,8 @@ freely; never translate word for word. Headings stay short headings.
 Keep every marker like ⟦1⟧ exactly once and unchanged. Keep <g1>...</g1> style tags around the words \
 they mark (move them with those words). Keep numbers, units, symbols, variables, equations, gene and \
 protein names, URLs and citations exactly.
+Keep acronyms and abbreviations in their original form (NLP, RNN, LLM, GQA, CNN, DNA); never coin Turkish \
+acronyms such as DDİ or TSNA.
 Translate everything; do not summarize, skip, explain or add content."""
 
 _ARTICLE_TAG = re.compile(r"^[ \t]*<\s*(?:n\s*>\s*)?(\d+)\s*>[ \t]*", re.M)  # text may follow on the same line
@@ -640,15 +642,39 @@ def introduced_terms(texts: list[str]) -> list[str]:
 # ---------------------------------------------------------------- instant draft (Google)
 
 GOOGLE_URL = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl="
+# Second public endpoint, used while the first one answers 429 (it rate-limits bursts).
+GOOGLE_URL_2 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl="
+GOOGLE_COOLDOWN = 600.0
+_google_blocked: dict[str, float] = {}  # endpoint -> time it may be tried again
+
+
+def _google_post(url: str, text: str) -> object:
+    data = urllib.parse.urlencode({"q": text}).encode()
+    req = urllib.request.Request(url, data=data, headers={
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
 
 
 def _google_one(text: str, tl: str = "tr") -> str:
-    data = urllib.parse.urlencode({"q": text}).encode()
-    req = urllib.request.Request(GOOGLE_URL + urllib.parse.quote(tl), data=data, headers={
-        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        j = json.load(r)
-    return "".join(part[0] for part in (j[0] or []) if part and part[0])
+    import time
+
+    last: Exception | None = None
+    for name, url in (("gtx", GOOGLE_URL), ("dict", GOOGLE_URL_2)):
+        if _google_blocked.get(name, 0) > time.time():
+            continue
+        try:
+            j = _google_post(url + urllib.parse.quote(tl), text)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                _google_blocked[name] = time.time() + GOOGLE_COOLDOWN
+            last = e
+            continue
+        if name == "gtx":
+            return "".join(part[0] for part in (j[0] or []) if part and part[0])
+        first = j[0] if isinstance(j, list) and j else ""
+        return first[0] if isinstance(first, list) else str(first)
+    raise last or RuntimeError("Google Translate is rate-limiting this machine")
 
 
 def google_draft(sentences: list[str], tl: str = "tr", max_chars: int = 4000) -> list[str]:
@@ -682,6 +708,6 @@ def google_draft(sentences: list[str], tl: str = "tr", max_chars: int = 4000) ->
         for i, t in zip(batch, res):
             out[i] = t.strip()
 
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(3) as ex:  # fewer parallel calls: Google answers bursts with 429
         list(ex.map(run, batches))
     return out

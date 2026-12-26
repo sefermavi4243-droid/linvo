@@ -49,3 +49,24 @@ def test_article_endpoint_caches_and_retries(tmp_path, monkeypatch):
 def test_article_endpoint_needs_header():
     with TestClient(server.app) as c:
         assert c.post("/article/translate", json={}).status_code == 403
+
+
+def test_google_falls_back_when_rate_limited(monkeypatch):
+    import io
+    import urllib.error
+
+    monkeypatch.setattr(translator, "_google_blocked", {})
+    seen = []
+
+    def post(url, text):
+        seen.append(url)
+        if "client=gtx" in url:
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, io.BytesIO(b""))
+        return [["Model hızlı.\nÇalışıyor.", "en"]]
+
+    monkeypatch.setattr(translator, "_google_post", post)
+    assert translator.google_draft(["Model is fast.", "It works."], "tr") == ["Model hızlı.", "Çalışıyor."]
+    assert translator._google_blocked.get("gtx")  # the rate-limited endpoint rests
+    seen.clear()
+    translator._google_one("Hi", "tr")
+    assert all("client=gtx" not in u for u in seen)
