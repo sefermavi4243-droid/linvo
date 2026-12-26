@@ -1,9 +1,11 @@
 const DEFAULT_MODEL = "ollama:qwen3:8b";
 const ARTICLE_MODEL = "ollama:gemma3:4b"; // best Turkish of the small local models on papers
+const QUALITY_MODEL = "ollama:gemma3:12b"; // one paragraph at a time: slower, clearly better
 const FIELDS = {
   target: "tr",
   model: DEFAULT_MODEL,
   articleModel: ARTICLE_MODEL,
+  articleQualityModel: QUALITY_MODEL,
   refine: false,
   termMode: "hybrid",
   glossary: "",
@@ -169,7 +171,7 @@ chrome.storage.sync.get(FIELDS, (s) => {
   for (const [k, def] of Object.entries(FIELDS)) {
     const input = $(k);
     if (typeof def === "boolean") input.checked = s[k];
-    else if (!["model", "articleModel", "target", "voice", "elevenVoice"].includes(k)) input.value = String(s[k]);
+    else if (!["model", "articleModel", "articleQualityModel", "target", "voice", "elevenVoice"].includes(k)) input.value = String(s[k]);
     let timer;
     input.addEventListener(input.tagName === "TEXTAREA" ? "input" : "change", () => {
       const value = typeof def === "boolean" ? input.checked : typeof def === "number" ? Number(input.value) : input.value;
@@ -184,6 +186,7 @@ chrome.storage.sync.get(FIELDS, (s) => {
   loadLanguages(s.target);
   loadVoices(s.target, s.voice);
   articleSelected = s.articleModel;
+  qualitySelected = s.articleQualityModel;
   loadModels(s.model);
 });
 
@@ -261,26 +264,31 @@ $("openVoice").addEventListener("click", () => chrome.tabs.create({ url: chrome.
 
 // ------------------------------------------------------------ article translation
 let articleSelected = ARTICLE_MODEL;
+let qualitySelected = QUALITY_MODEL;
 function fillArticleModels(local) {
-  const sel = $("articleModel");
+  fillModelSelect($("articleModel"), local, articleSelected, ARTICLE_MODEL);
+  fillModelSelect($("articleQualityModel"), local, qualitySelected, QUALITY_MODEL);
+}
+
+function fillModelSelect(sel, local, selected, recommended) {
   sel.textContent = "";
   const g1 = document.createElement("optgroup");
   g1.label = t("localGroup");
   for (const m of local) {
     const o = document.createElement("option");
     o.value = m.id;
-    o.textContent = `${m.id.replace("ollama:", "")} (${m.size_gb} GB${m.id === ARTICLE_MODEL ? ", " + t("recommended") : ""})`;
+    o.textContent = `${m.id.replace("ollama:", "")} (${m.size_gb} GB${m.id === recommended ? ", " + t("recommended") : ""})`;
     g1.append(o);
   }
   const g2 = $("model").querySelector("optgroup:not(#localGroup)").cloneNode(true);
   sel.append(g1, g2);
-  if (![...sel.options].some((o) => o.value === articleSelected)) {
+  if (![...sel.options].some((o) => o.value === selected)) {
     const o = document.createElement("option");
-    o.value = articleSelected;
-    o.textContent = `${articleSelected.replace("ollama:", "")} (${t("notInstalled")})`;
+    o.value = selected;
+    o.textContent = `${selected.replace("ollama:", "")} (${t("notInstalled")})`;
     g1.append(o);
   }
-  sel.value = articleSelected;
+  sel.value = selected;
 }
 
 $("articleBtn").addEventListener("click", async () => {

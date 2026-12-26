@@ -187,3 +187,10 @@ html[data-linvo-view="bi"] .linvo-tr {
   display: block; margin: .35em 0 .15em; padding-left: .7em; border-left: 3px solid #ff3355;
 }
 .linvo-tr.linvo-draft { opacity: .72; }
+/* "Original" on one paragraph while the page shows the translation */
+html[data-linvo-view="tr"] .linvo-unit.linvo-peek > .linvo-orig { display: inline !important; }
+html[data-linvo-view="tr"] .linvo-unit.linvo-peek > .linvo-tr {
+  display: block !important; margin-top: .35em; padding-left: .6em; border-left: 2px solid #ff3355;
+}
+.linvo-unit.linvo-has { transition: background-color .3s; }
+.linvo-unit.linvo-flash { background: rgba(255, 51, 85, .16); border-radius: 3px; }
